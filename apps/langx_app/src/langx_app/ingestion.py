@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,12 @@ from langx_app.ids import point_id_for_chunk
 
 class IngestionError(RuntimeError):
     """源资料不满足 LangChain ingestion 约束时抛出。"""
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedCorpus:
+    children: tuple[Document, ...]
+    parents: tuple[Document, ...]
 
 
 def _required_text(
@@ -47,11 +54,38 @@ def _chunk_id(
     return hashlib.sha256(identity).hexdigest()
 
 
-def load_documents(
+def _document_revision_id(
+    *,
+    document_id: str,
+    content_sha256: str,
+) -> str:
+    identity = f"{document_id}\0{content_sha256}".encode()
+    return hashlib.sha256(identity).hexdigest()
+
+
+def _parent_id(
+    *,
+    document_revision_id: str,
+    section_index: int,
+) -> str:
+    identity = f"{document_revision_id}\0{section_index}".encode()
+    return hashlib.sha256(identity).hexdigest()
+
+
+def create_child_splitter() -> RecursiveCharacterTextSplitter:
+    return RecursiveCharacterTextSplitter.from_tiktoken_encoder(
+        encoding_name="cl100k_base",
+        chunk_size=300,
+        chunk_overlap=40,
+        keep_separator=True,
+    )
+
+
+def load_corpus(
     settings: LangxRagSettings,
     *,
     repository_root: Path | None = None,
-) -> list[Document]:
+) -> LoadedCorpus:
     repository_root = repository_root or settings.repository_root
     catalog_path = repository_root / "catalog" / "catalog.yaml"
 
@@ -73,15 +107,11 @@ def load_documents(
         strip_headers=False,
     )
 
-    recursive_splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
-        encoding_name="cl100k_base",
-        chunk_size=300,
-        chunk_overlap=40,
-        keep_separator=True,
-    )
+    recursive_splitter = create_child_splitter()
 
     encoding = get_encoding("cl100k_base")
-    documents: list[Document] = []
+    children: list[Document] = []
+    parents: list[Document] = []
 
     for doc_id, entry in entries.items():
         if not isinstance(entry, dict):
@@ -109,8 +139,17 @@ def load_documents(
         if not raw_text:
             raise IngestionError(f"{doc_id} 正文为空")
 
+        content_sha256 = hashlib.sha256(
+            raw_text.encode("utf-8")
+        ).hexdigest()
+        document_revision_id = _document_revision_id(
+            document_id=doc_id,
+            content_sha256=content_sha256,
+        )
         base_metadata: dict[str, Any] = {
             "doc_id": doc_id,
+            "document_id": doc_id,
+            "document_revision_id": document_revision_id,
             "title": _required_text(
                 entry,
                 "title",
@@ -122,9 +161,7 @@ def load_documents(
                 "source",
                 doc_id=doc_id,
             ),
-            "content_sha256": hashlib.sha256(
-                raw_text.encode("utf-8")
-            ).hexdigest(),
+            "content_sha256": content_sha256,
         }
 
         for optional_key in (
@@ -139,10 +176,31 @@ def load_documents(
         sections = markdown_splitter.split_text(raw_text)
 
         for section_index, section in enumerate(sections):
+            parent_id = _parent_id(
+                document_revision_id=document_revision_id,
+                section_index=section_index,
+            )
+            section_content = section.page_content.strip()
+            if not section_content:
+                continue
+
             section.metadata = {
                 **base_metadata,
                 **section.metadata,
             }
+            parent_metadata = {
+                **section.metadata,
+                "document_kind": "parent",
+                "parent_id": parent_id,
+                "section_index": section_index,
+            }
+            parents.append(
+                Document(
+                    id=parent_id,
+                    page_content=section_content,
+                    metadata=parent_metadata,
+                )
+            )
 
             for part_index, part in enumerate(
                 recursive_splitter.split_documents([section])
@@ -167,13 +225,15 @@ def load_documents(
 
                 metadata = {
                     **part.metadata,
+                    "document_kind": "child",
+                    "parent_id": parent_id,
                     "section_index": section_index,
                     "part_index": part_index,
                     "token_count": token_count,
                     "chunk_id": chunk_id,
                 }
 
-                documents.append(
+                children.append(
                     Document(
                         id=point_id_for_chunk(chunk_id),
                         page_content=content,
@@ -181,4 +241,20 @@ def load_documents(
                     )
                 )
 
-    return documents
+    return LoadedCorpus(
+        children=tuple(children),
+        parents=tuple(parents),
+    )
+
+
+def load_documents(
+    settings: LangxRagSettings,
+    *,
+    repository_root: Path | None = None,
+) -> list[Document]:
+    return list(
+        load_corpus(
+            settings,
+            repository_root=repository_root,
+        ).children
+    )

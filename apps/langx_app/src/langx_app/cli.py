@@ -11,7 +11,7 @@ from langgraph.types import Command
 
 from langx_app.checkpointing import open_sqlite_checkpointer
 from langx_app.chain import create_rag_chain
-from langx_app.config import LangxRagSettings
+from langx_app.config import LangxRagSettings, RetrievalMode
 from langx_app.graph import create_initial_state, create_rag_graph
 
 RunMode = Literal["chain", "graph"]
@@ -23,6 +23,22 @@ class ReviewRequest:
     thread_id: str
     payload: Mapping[str, object]
     checkpoint_db_path: Path | None = None
+
+
+@dataclass(frozen=True)
+class GraphResponse:
+    answer: str
+    references: tuple[Mapping[str, object], ...]
+    citation_warnings: tuple[str, ...]
+    retrieval_mode: str = ""
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "answer": self.answer,
+            "references": list(self.references),
+            "citation_warnings": list(self.citation_warnings),
+            "retrieval_mode": self.retrieval_mode,
+        }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,6 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="SQLite Checkpoint 文件路径（默认使用配置中的路径）",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="graph 模式输出结构化 JSON",
+    )
+    parser.add_argument(
+        "--retrieval-mode",
+        choices=("hybrid_child", "parent_document"),
+        help="graph 检索模式（默认使用 RETRIEVAL_MODE 配置）",
+    )
     return parser
 
 
@@ -69,12 +95,44 @@ def run_chain(question: str, settings: LangxRagSettings) -> str:
         vector_store.client.close()
 
 
-def _extract_answer(result: object) -> str:
+def _extract_graph_response(result: object) -> GraphResponse:
     if not isinstance(result, Mapping) or not isinstance(
         result.get("answer"), str
     ):
         raise RuntimeError("LangGraph 没有返回有效 answer")
-    return result["answer"]
+
+    raw_references = result.get("references", [])
+    if (
+        isinstance(raw_references, (str, bytes))
+        or not isinstance(raw_references, Sequence)
+        or not all(
+            isinstance(reference, Mapping)
+            for reference in raw_references
+        )
+    ):
+        raise RuntimeError("LangGraph 返回了无效 references")
+    references = tuple(
+        dict(reference)
+        for reference in raw_references
+    )
+
+    raw_warnings = result.get("citation_warnings", [])
+    if (
+        isinstance(raw_warnings, (str, bytes))
+        or not isinstance(raw_warnings, Sequence)
+    ):
+        raise RuntimeError("LangGraph 返回了无效 citation_warnings")
+    warnings = tuple(str(item) for item in raw_warnings)
+    retrieval_mode = result.get("retrieval_mode", "")
+    if not isinstance(retrieval_mode, str):
+        raise RuntimeError("LangGraph 返回了无效 retrieval_mode")
+
+    return GraphResponse(
+        answer=result["answer"],
+        references=references,
+        citation_warnings=warnings,
+        retrieval_mode=retrieval_mode,
+    )
 
 
 def _interrupt_payload(result: object) -> Mapping[str, object] | None:
@@ -99,7 +157,8 @@ def run_graph(
     human_review: bool = False,
     resume_review: ReviewDecision | None = None,
     checkpoint_db_path: Path | None = None,
-) -> str | ReviewRequest:
+    retrieval_mode: RetrievalMode | None = None,
+) -> GraphResponse | ReviewRequest:
     if resume_review is not None and thread_id is None:
         raise ValueError("恢复人工审核需要 thread_id")
 
@@ -110,11 +169,14 @@ def run_graph(
         raise ValueError("checkpoint_db_path 需要 thread_id")
 
     if thread_id is None:
-        vector_store, graph = create_rag_graph(settings)
+        vector_store, graph = create_rag_graph(
+            settings,
+            retrieval_mode=retrieval_mode,
+        )
 
         try:
             result = graph.invoke(create_initial_state(question))
-            return _extract_answer(result)
+            return _extract_graph_response(result)
         finally:
             vector_store.client.close()
 
@@ -126,6 +188,7 @@ def run_graph(
             settings,
             checkpointer=checkpointer,
             human_review=human_review or resume_review is not None,
+            retrieval_mode=retrieval_mode,
         )
 
         try:
@@ -152,7 +215,7 @@ def run_graph(
                     checkpoint_db_path=checkpoint_db_path,
                 )
 
-            return _extract_answer(result)
+            return _extract_graph_response(result)
         finally:
             vector_store.client.close()
 
@@ -170,8 +233,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             or args.human_review
             or args.resume_review
             or args.checkpoint_db
+            or args.retrieval_mode
         ):
             parser.error("thread/checkpoint/human review 仅用于 graph 模式")
+        if args.json:
+            parser.error("--json 仅用于 graph 模式")
         answer = run_chain(args.question, settings)
         print(answer)
         return
@@ -199,11 +265,31 @@ def main(argv: Sequence[str] | None = None) -> None:
         human_review=args.human_review,
         resume_review=args.resume_review,
         checkpoint_db_path=args.checkpoint_db,
+        retrieval_mode=args.retrieval_mode,
     )
 
     if isinstance(outcome, ReviewRequest):
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "status": "interrupted",
+                        "thread_id": outcome.thread_id,
+                        "review": outcome.payload,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
         print("等待人工审核，State 已保存到 Checkpoint：")
-        print(json.dumps(outcome.payload, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                outcome.payload,
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         print("恢复命令：")
         command = [
             "uv run --project apps/langx_app --env-file .env langx-app",
@@ -218,7 +304,42 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(" ".join(command))
         return
 
-    print(outcome)
+    if args.json:
+        print(
+            json.dumps(
+                outcome.as_dict(),
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
+    print(outcome.answer)
+
+    if outcome.references:
+        print("\n参考资料：")
+        for reference in outcome.references:
+            number = reference.get("number", "?")
+            title = reference.get("title", "未知标题")
+            section = reference.get("section", "未标注章节")
+            source = reference.get("source", "")
+            verified_at = reference.get(
+                "last_verified_at",
+                "",
+            )
+            print(f"[{number}] {title} · {section}")
+            if source:
+                verification = (
+                    f"（资料验证时间：{verified_at}）"
+                    if verified_at
+                    else ""
+                )
+                print(f"    {source}{verification}")
+
+    if outcome.citation_warnings:
+        print("\n引用校验提示：")
+        for warning in outcome.citation_warnings:
+            print(f"- {warning}")
 
 
 if __name__ == "__main__":

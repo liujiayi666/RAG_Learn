@@ -10,15 +10,21 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
 from langx_app.chat_models import create_chat_model
-from langx_app.config import LangxRagSettings
+from langx_app.config import LangxRagSettings, RetrievalMode
 from langx_app.evidence import EvidenceGrader, create_evidence_grader
+from langx_app.ingestion import load_corpus
 from langx_app.nodes import (
     REWRITE_PROMPT,
     QueryRewriter,
     RagGraphNodes,
 )
+from langx_app.parent_store import ParentStore
 from langx_app.prompting import create_prompt
-from langx_app.retrieval import create_hybrid_retriever, open_vector_store
+from langx_app.retrieval import (
+    create_hybrid_child_retriever,
+    create_parent_document_retriever,
+    open_vector_store,
+)
 
 
 class RagGraphState(TypedDict):
@@ -29,7 +35,11 @@ class RagGraphState(TypedDict):
     evidence_sufficient: NotRequired[bool]
     evidence_reason: NotRequired[str]
     answer: NotRequired[str]
+    references: NotRequired[list[dict[str, object]]]
+    citation_ids: NotRequired[list[int]]
+    citation_warnings: NotRequired[list[str]]
     human_approved: NotRequired[bool]
+    retrieval_mode: NotRequired[RetrievalMode]
 
 
 def create_initial_state(question: str) -> RagGraphState:
@@ -54,6 +64,8 @@ def create_rag_graph(
     query_rewriter: QueryRewriter | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
     human_review: bool = False,
+    parent_store: ParentStore | None = None,
+    retrieval_mode: RetrievalMode | None = None,
 ) -> tuple[QdrantVectorStore, Runnable]:
     if max_rewrites is None:
         max_rewrites = settings.graph_max_rewrites
@@ -61,12 +73,38 @@ def create_rag_graph(
     if max_rewrites < 0:
         raise ValueError("max_rewrites 不能小于 0")
 
-    vector_store = open_vector_store(settings)
-    active_retriever = (
-        retriever
-        if retriever is not None
-        else create_hybrid_retriever(vector_store, settings)
+    mode = retrieval_mode or settings.retrieval_mode
+    corpus = (
+        load_corpus(settings)
+        if retriever is None
+        else None
     )
+    if parent_store is None:
+        parent_store = ParentStore(
+            corpus.parents
+            if corpus is not None
+            else ()
+        )
+
+    vector_store = open_vector_store(settings)
+    if retriever is not None:
+        active_retriever = retriever
+    else:
+        if corpus is None:
+            raise RuntimeError("默认检索器缺少 Corpus")
+        if mode == "parent_document":
+            active_retriever = create_parent_document_retriever(
+                vector_store,
+                settings,
+                parent_store=parent_store,
+                parent_documents=corpus.parents,
+            )
+        else:
+            active_retriever = create_hybrid_child_retriever(
+                vector_store,
+                settings,
+                documents=corpus.children,
+            )
     chat_model = create_chat_model(settings)
     answer_chain = create_prompt() | chat_model | StrOutputParser()
     rewrite_chain = REWRITE_PROMPT | chat_model | StrOutputParser()
@@ -86,6 +124,8 @@ def create_rag_graph(
         rewrite_chain=rewrite_chain,
         grader=grader,
         query_rewriter=query_rewriter,
+        parent_store=parent_store,
+        retrieval_mode=mode,
     )
 
     def route_after_grade(

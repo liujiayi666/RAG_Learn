@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import jieba
-from langchain_classic.retrievers import EnsembleRetriever
+from langchain_classic.retrievers import (
+    EnsembleRetriever,
+    ParentDocumentRetriever,
+)
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.documents import Document
 from langchain_core.runnables import Runnable, RunnableLambda
@@ -10,7 +15,11 @@ from langchain_qdrant import QdrantVectorStore
 from langx_app.config import LangxRagSettings
 from langx_app.embeddings import create_embeddings
 from langx_app.indexing import COLLECTION_NAME
-from langx_app.ingestion import load_documents
+from langx_app.ingestion import (
+    create_child_splitter,
+    load_documents,
+)
+from langx_app.parent_store import ParentStore
 
 DENSE_WEIGHT = 0.5
 BM25_WEIGHT = 0.5
@@ -45,21 +54,32 @@ def create_dense_retriever(
 
 def create_bm25_retriever(
     settings: LangxRagSettings,
+    *,
+    documents: Sequence[Document] | None = None,
 ) -> BM25Retriever:
-    documents = load_documents(settings)
+    source_documents = (
+        list(documents)
+        if documents is not None
+        else load_documents(settings)
+    )
     return BM25Retriever.from_documents(
-        documents,
+        source_documents,
         k=settings.candidate_depth,
         preprocess_func=jieba_tokenize,
     )
 
 
-def create_hybrid_retriever(
+def create_hybrid_child_retriever(
     vector_store: QdrantVectorStore,
     settings: LangxRagSettings,
+    *,
+    documents: Sequence[Document] | None = None,
 ) -> Runnable:
     dense_retriever = create_dense_retriever(vector_store, settings)
-    bm25_retriever = create_bm25_retriever(settings)
+    bm25_retriever = create_bm25_retriever(
+        settings,
+        documents=documents,
+    )
 
     ensemble = EnsembleRetriever(
         retrievers=[dense_retriever, bm25_retriever],
@@ -69,6 +89,44 @@ def create_hybrid_retriever(
     )
 
     def limit_top_k(documents: list[Document]) -> list[Document]:
+        return documents[: settings.default_top_k]
+
+    return ensemble | RunnableLambda(
+        limit_top_k,
+        name="limit_top_k",
+    )
+
+
+def create_parent_document_retriever(
+    vector_store: QdrantVectorStore,
+    settings: LangxRagSettings,
+    *,
+    parent_store: ParentStore,
+    parent_documents: Sequence[Document],
+) -> Runnable:
+    dense_retriever = ParentDocumentRetriever(
+        vectorstore=vector_store,
+        docstore=parent_store.docstore,
+        child_splitter=create_child_splitter(),
+        parent_splitter=None,
+        id_key="parent_id",
+        search_kwargs={"k": settings.candidate_depth},
+    )
+    bm25_retriever = BM25Retriever.from_documents(
+        list(parent_documents),
+        k=settings.candidate_depth,
+        preprocess_func=jieba_tokenize,
+    )
+    ensemble = EnsembleRetriever(
+        retrievers=[dense_retriever, bm25_retriever],
+        weights=[DENSE_WEIGHT, BM25_WEIGHT],
+        c=settings.rrf_constant,
+        id_key="parent_id",
+    )
+
+    def limit_top_k(
+        documents: list[Document],
+    ) -> list[Document]:
         return documents[: settings.default_top_k]
 
     return ensemble | RunnableLambda(

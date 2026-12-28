@@ -10,8 +10,8 @@ from langx_app.embeddings import create_embeddings
 from langx_app.ids import point_id_for_chunk
 from langx_app.ingestion import load_documents
 
-# Retain the persisted collection name so existing local data remains usable.
-COLLECTION_NAME = "langchain_attractions_v1"
+# v2 stores document_revision_id / parent_id / document_kind metadata.
+COLLECTION_NAME = "langchain_attractions_v2"
 
 
 def prepare_documents(documents: Sequence[Document]) -> list[Document]:

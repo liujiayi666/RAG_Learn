@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
 from langgraph.types import interrupt
+from pydantic import BaseModel, ConfigDict, Field
 
+from langx_app.config import RetrievalMode
 from langx_app.evidence import EvidenceGrader
+from langx_app.parent_store import ParentStore
 from langx_app.prompting import format_documents
+from langx_app.references import build_citation_result
 
 if TYPE_CHECKING:
     from langx_app.graph import RagGraphState
@@ -40,6 +44,27 @@ REWRITE_PROMPT = ChatPromptTemplate.from_messages(
 )
 
 QueryRewriter = Callable[[str, str, str], str]
+
+
+class HumanReviewResponse(BaseModel):
+    """人工审核恢复值的公开 Schema。"""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    approved: bool = Field(
+        description=(
+            "是否通过人工审核；true 表示批准，false 表示拒绝"
+        ),
+    )
+    answer: str | None = Field(
+        default=None,
+        description=(
+            "可选修订答案；仅在 approved=true 时用于替换原回答"
+        ),
+    )
 
 
 def create_model_query_rewriter(
@@ -75,10 +100,14 @@ class RagGraphNodes:
         rewrite_chain: Runnable,
         grader: EvidenceGrader,
         query_rewriter: QueryRewriter | None = None,
+        parent_store: ParentStore | None = None,
+        retrieval_mode: RetrievalMode = "hybrid_child",
     ) -> None:
         self._retriever = retriever
         self._answer_chain = answer_chain
         self._grader = grader
+        self._parent_store = parent_store or ParentStore()
+        self._retrieval_mode = retrieval_mode
         self._query_rewriter = (
             query_rewriter
             if query_rewriter is not None
@@ -90,7 +119,10 @@ class RagGraphNodes:
         state: RagGraphState,
     ) -> dict[str, object]:
         documents = self._retriever.invoke(state["retrieval_query"])
-        return {"documents": documents}
+        return {
+            "documents": documents,
+            "retrieval_mode": self._retrieval_mode,
+        }
 
     def grade_evidence(
         self,
@@ -131,20 +163,36 @@ class RagGraphNodes:
         self,
         state: RagGraphState,
     ) -> dict[str, object]:
-        context = format_documents(state.get("documents", []))
+        documents = state.get("documents", [])
+        context = format_documents(documents)
         answer = self._answer_chain.invoke(
             {
                 "context": context,
                 "question": state["question"],
             }
         )
-        return {"answer": answer}
+        citation_result = build_citation_result(
+            answer,
+            documents,
+            parent_store=self._parent_store,
+        )
+        return {
+            "answer": citation_result.answer,
+            "references": list(citation_result.references),
+            "citation_ids": list(citation_result.citation_ids),
+            "citation_warnings": list(citation_result.warnings),
+        }
 
     def refuse(
         self,
         state: RagGraphState,
     ) -> dict[str, object]:
-        return {"answer": REFUSAL_ANSWER}
+        return {
+            "answer": REFUSAL_ANSWER,
+            "references": [],
+            "citation_ids": [],
+            "citation_warnings": [],
+        }
 
     def review_answer(
         self,
@@ -156,30 +204,40 @@ class RagGraphNodes:
                 "question": state["question"],
                 "answer": state.get("answer", ""),
                 "evidence_reason": state.get("evidence_reason", ""),
-            }
+                "references": state.get("references", []),
+                "citation_warnings": state.get(
+                    "citation_warnings",
+                    [],
+                ),
+            },
+            response_schema=HumanReviewResponse,
         )
-        approved = (
-            isinstance(response, Mapping)
-            and response.get("approved") is True
-        )
+        approved = response.approved is True
 
         if not approved:
             return {
                 "human_approved": False,
                 "answer": HUMAN_REJECTED_ANSWER,
+                "references": [],
+                "citation_ids": [],
+                "citation_warnings": [],
             }
 
-        edited_answer = (
-            response.get("answer")
-            if isinstance(response, Mapping)
-            else None
-        )
+        edited_answer = response.answer
         final_answer = (
             edited_answer.strip()
             if isinstance(edited_answer, str) and edited_answer.strip()
             else state.get("answer", "")
         )
+        citation_result = build_citation_result(
+            final_answer,
+            state.get("documents", []),
+            parent_store=self._parent_store,
+        )
         return {
             "human_approved": True,
-            "answer": final_answer,
+            "answer": citation_result.answer,
+            "references": list(citation_result.references),
+            "citation_ids": list(citation_result.citation_ids),
+            "citation_warnings": list(citation_result.warnings),
         }

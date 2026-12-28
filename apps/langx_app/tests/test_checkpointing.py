@@ -14,6 +14,7 @@ from langx_app.checkpointing import open_sqlite_checkpointer
 from langx_app.config import LangxRagSettings
 from langx_app.evidence import EvidenceDecision
 from langx_app.graph import create_initial_state, create_rag_graph
+from langx_app.parent_store import ParentStore
 
 
 def make_settings() -> LangxRagSettings:
@@ -41,7 +42,27 @@ class CheckpointTests(unittest.TestCase):
             lambda query: [
                 Document(
                     page_content="天坛占地 273 公顷。",
-                    metadata={"chunk_id": "chunk-temple-area"},
+                    metadata={
+                        "chunk_id": "chunk-temple-area",
+                        "document_id": "temple-of-heaven-history",
+                        "document_revision_id": "revision-temple",
+                        "parent_id": "parent-temple-area",
+                        "section_index": 0,
+                    },
+                )
+            ]
+        )
+        parent_store = ParentStore(
+            [
+                Document(
+                    id="parent-temple-area",
+                    page_content="天坛完整章节。",
+                    metadata={
+                        "parent_id": "parent-temple-area",
+                        "document_id": "temple-of-heaven-history",
+                        "document_revision_id": "revision-temple",
+                        "section_index": 0,
+                    },
                 )
             ]
         )
@@ -58,6 +79,7 @@ class CheckpointTests(unittest.TestCase):
                 _, first_graph = create_rag_graph(
                     make_settings(),
                     retriever=retriever,
+                    parent_store=parent_store,
                     evidence_grader=grader,
                     checkpointer=checkpointer,
                     human_review=True,
@@ -74,6 +96,7 @@ class CheckpointTests(unittest.TestCase):
                 _, resumed_graph = create_rag_graph(
                     make_settings(),
                     retriever=retriever,
+                    parent_store=parent_store,
                     evidence_grader=grader,
                     checkpointer=checkpointer,
                     human_review=True,

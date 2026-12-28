@@ -10,6 +10,8 @@ src/langx_app/
 ├── chain.py          # LangChain LCEL: dense retrieve -> generate
 ├── graph.py          # LangGraph state, routing, edges, compile
 ├── nodes.py          # node implementations: retrieve/grade/rewrite/generate/review
+├── references.py     # citation parsing, validation, metadata references
+├── parent_store.py   # parent_id -> complete Section lookup
 ├── evidence.py       # structured Pydantic evidence decision
 ├── retrieval.py      # official dense + BM25 + EnsembleRetriever
 ├── checkpointing.py  # SQLite checkpoint connection lifecycle
@@ -46,17 +48,102 @@ Important parts:
   compilation.
 - `nodes.py` owns the business action of each node; dependencies are injected
   through `RagGraphNodes`.
-- `retrieve` uses `QdrantVectorStore` as the dense retriever and
-  `langchain_community.retrievers.BM25Retriever` with jieba tokenization.
-- `langchain_classic.retrievers.EnsembleRetriever` performs weighted RRF with
-  `c=60` and `id_key="chunk_id"`; the result is limited to `DEFAULT_TOP_K`.
+- `retrieve` supports explicit child-level and parent-level retrieval modes;
+  both use official LangChain retrievers and `DEFAULT_TOP_K` truncation.
 - `grade_evidence` calls `ChatOpenAI.with_structured_output(..., method="json_schema")`
   and validates `EvidenceDecision`.
 - `evidence_reason` is stored in State and passed to `rewrite_query`, so a retry
   is guided by the missing evidence rather than blindly rephrasing.
 - `GRAPH_MAX_REWRITES` bounds the loop.
-- `human_review=True` compiles an `interrupt()` node that requires a
-  checkpointer. `Command(resume=...)` continues the saved thread.
+- `human_review=True` compiles an `interrupt()` node. Local direct invocation
+  requires a checkpointer; Studio/Agent Server supplies persistence itself.
+  `Command(resume=...)` continues the saved thread.
+
+## Retrieval modes
+
+```dotenv
+RETRIEVAL_MODE=hybrid_child
+```
+
+### `hybrid_child` (default)
+
+```text
+Dense Child + BM25 Child
+  -> EnsembleRetriever(id_key="chunk_id", c=RRF_CONSTANT)
+  -> Child Documents
+  -> ParentStore supplies full parent_content for Citation
+```
+
+Advantages:
+
+- BM25 scores at precise child granularity;
+- Citation keeps the exact matched `chunk_id`;
+- frontend can highlight the exact matched fragment.
+
+### `parent_document`
+
+```text
+ParentDocumentRetriever
+  -> Dense search retrieves Child from Qdrant
+  -> DocStore expands parent_id to full Parent
+
+BM25Retriever
+  -> built directly over Parent Sections
+
+Both parent retrievers
+  -> EnsembleRetriever(id_key="parent_id", c=RRF_CONSTANT)
+  -> Parent Documents
+```
+
+This mode uses the official
+`langchain_classic.retrievers.ParentDocumentRetriever` and returns parent-level
+citations (`citation_scope="parent"`, `chunk_id=null`). The official retriever
+does not expose the exact matched child ID; use `hybrid_child` when that detail
+is required.
+
+## Structured references
+
+The generated answer still contains inline markers such as `[1]`, while
+`references.py` now validates them and builds structured metadata references:
+
+```text
+ChatOpenAI answer
+  -> extract [n] markers
+  -> validate 1 <= n <= len(documents)
+  -> build references from documents[n - 1]
+```
+
+The final State contains:
+
+```json
+{
+  "answer": "天坛占地 273 公顷 [1]。",
+  "citation_ids": [1],
+  "references": [
+    {
+      "number": 1,
+      "document_id": "temple-of-heaven-history",
+      "document_revision_id": "...",
+      "parent_id": "...",
+      "chunk_id": "...",
+      "citation_scope": "child",
+      "title": "天坛概况与历史沿革",
+      "section": "从皇家祭坛到世界文化遗产",
+      "source": "https://...",
+      "last_verified_at": "2026-12-18",
+      "matched_content": "模型实际命中的 Child Chunk",
+      "parent_content": "切分前的完整 Section 内容"
+    }
+  ],
+  "citation_warnings": []
+}
+```
+
+Invalid markers such as `[9]` are removed from the returned answer and recorded
+in `citation_warnings`; missing citations produce a warning instead of
+fabricating a reference. `ParentStore` keeps the original pre-split Section
+content in memory. Human review receives the current answer, references, and
+warnings, and references are rebuilt if the reviewer edits the answer.
 
 ## Setup
 
@@ -75,10 +162,16 @@ apps/langx_app/.qdrant/data                 # vector collection
 apps/langx_app/.langgraph/checkpoints.sqlite # graph checkpoints
 ```
 
-The persisted Qdrant collection name (`langchain_attractions_v1`) and point-ID
-namespace remain unchanged across app renames so the existing index can be
-reused without another embedding build. BM25 is rebuilt in memory from the
-repository Catalog documents each time the graph is constructed.
+Qdrant collection schema is now:
+
+```text
+langchain_attractions_v2
+```
+
+It stores `document_id`, `document_revision_id`, `parent_id`,
+`document_kind`, `part_index`, and `chunk_id`. The old v1 collection is not used
+by the new retrieval modes. BM25 is rebuilt in memory from the repository
+Catalog at graph construction time.
 
 ## Build the local index
 
@@ -104,6 +197,17 @@ uv run --project apps/langx_app --env-file .env \
 # LangGraph
 uv run --project apps/langx_app --env-file .env \
   langx-app "天坛占地多少公顷？" --mode graph
+
+# LangGraph JSON with structured references
+uv run --project apps/langx_app --env-file .env \
+  langx-app "天坛占地多少公顷？" --mode graph --json
+
+# Official ParentDocumentRetriever + Parent BM25 mode
+uv run --project apps/langx_app --env-file .env \
+  langx-app "天坛占地多少公顷？" \
+  --mode graph \
+  --retrieval-mode parent_document \
+  --json
 ```
 
 Pass `--env-file .env` when LangSmith tracing is enabled because the LangSmith
@@ -133,6 +237,20 @@ uv run --project apps/langx_app --env-file .env \
 
 Use `--resume-review reject` to replace the draft with the rejected-review
 message. `--checkpoint-db PATH` overrides the default SQLite path.
+
+Studio/API clients receive the explicit `HumanReviewResponse` JSON Schema from
+the `interrupt(..., response_schema=...)` call:
+
+```json
+{
+  "approved": true
+}
+```
+
+`approved` is a required Boolean; `answer` is an optional replacement string.
+`"approved": "approve"` is rejected by schema validation and leaves the
+interrupt resumable. The CLI flags `approve|reject` are converted into this
+Boolean object internally.
 
 ## Tests
 

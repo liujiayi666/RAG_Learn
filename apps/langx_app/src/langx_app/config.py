@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY_ROOT = APP_ROOT.parents[1]
+RetrievalMode = Literal["hybrid_child", "parent_document"]
 
 
 class LangxRagSettings(BaseSettings):
@@ -29,6 +31,7 @@ class LangxRagSettings(BaseSettings):
     candidate_depth: int = Field(default=20, ge=1)
     rrf_constant: int = Field(default=60, ge=1)
     graph_max_rewrites: int = Field(default=1, ge=0, le=3)
+    retrieval_mode: RetrievalMode = "parent_document"
     context_max_chars: int = Field(default=6000, gt=0)
     chat_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 

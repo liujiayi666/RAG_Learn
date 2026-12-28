@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 
 from langx_app.config import LangxRagSettings
-from langx_app.ingestion import IngestionError, load_documents
+from langx_app.ingestion import (
+    IngestionError,
+    load_corpus,
+    load_documents,
+)
 
 
 def make_settings() -> LangxRagSettings:
@@ -77,6 +81,50 @@ class IngestionTests(unittest.TestCase):
             [doc.metadata["chunk_id"] for doc in first],
             [doc.metadata["chunk_id"] for doc in second],
         )
+
+    def test_parent_sections_keep_original_content_and_link_all_children(
+        self,
+    ) -> None:
+        corpus = load_corpus(make_settings())
+
+        self.assertTrue(corpus.parents)
+        self.assertTrue(
+            all(
+                parent.page_content.strip()
+                and parent.metadata["parent_id"]
+                and parent.metadata["document_revision_id"]
+                for parent in corpus.parents
+            )
+        )
+        self.assertTrue(
+            all(
+                child.metadata["parent_id"]
+                and child.metadata["document_revision_id"]
+                for child in corpus.children
+            )
+        )
+
+        long_section_children = [
+            child
+            for child in corpus.children
+            if child.metadata["doc_id"] == "forbidden-city-history"
+            and child.metadata["section_index"] == 1
+        ]
+        self.assertEqual(len(long_section_children), 2)
+        self.assertEqual(
+            {child.metadata["parent_id"] for child in long_section_children},
+            {long_section_children[0].metadata["parent_id"]},
+        )
+        parent_id = long_section_children[0].metadata["parent_id"]
+        parent = next(
+            item
+            for item in corpus.parents
+            if item.metadata["parent_id"] == parent_id
+        )
+        self.assertIn("紫禁城", parent.page_content)
+        self.assertIn("186 万件", parent.page_content)
+        self.assertEqual(parent.page_content.count("紫禁城于明永乐"), 1)
+        self.assertEqual(parent.page_content.count("186 万件"), 1)
 
     def test_rejects_unsupported_media_type(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
