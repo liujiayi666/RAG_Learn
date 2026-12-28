@@ -17,4 +17,6 @@ __pycache__/
 
 # Local data
 .qdrant/
+.langgraph/
+.langgraph_api/
 storage/

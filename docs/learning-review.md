@@ -22,7 +22,7 @@
 | 已完成 | Ragas 与自动评估 | 四项指标、标准 Experiment 与双评委敏感性实验已完成 |
 | 已完成 | Advanced Retrieval 总结 | 见 [技术总结与面试讲解](advanced-retrieval-summary.md) |
 | 已完成 | LangChain 原生 RAG 与 LangSmith | 在独立项目 `apps/langx_app` 中完成官方 VectorStore、Retriever、LCEL 与 Tracing |
-| 进行中 | LangGraph | 同一项目的 `graph.py` 已跑通固定状态图；下一步加入条件边、重试和拒答 |
+| 进行中 | LangGraph | 同一项目的 `graph.py` 已实现结构化证据判断、条件边、有限重试和拒答 |
 | 待学习 | LlamaIndex 对照实现 | 在独立 `llamaindex_app` 中对比 Node、Index 与 Query Engine |
 | 待学习 | 增量索引与可观测性 | 内容变化、版本切换、Trace、延迟和成本 |
 
@@ -363,8 +363,14 @@ LangGraph 把 RAG 表示为带状态的有向图：
 
 本项目的落点是 `apps/langx_app/src/langx_app/graph.py`。`chain.py` 与
 `graph.py` 是同级的两个入口，共享 Retriever、Prompt、模型、Qdrant 索引和
-LangSmith 配置。当前先实现 `START → retrieve → generate → END`，用于验证
-State 和节点边界；条件判断、Rewrite 重试与拒答随后再加。
+LangSmith 配置。当前已实现 `retrieve → grade_evidence → generate /
+rewrite_query / refuse` 的条件流程，并用 Pydantic 结构化输出记录判断理由；
+证据不足时，判断理由同时说明缺少什么证据。Rewrite 重试有明确次数上限。
+改写器会读取判断理由，官方 `BM25Retriever + EnsembleRetriever` 负责
+Hybrid Retrieval。`checkpointing.py` 用 SQLite 保存线程状态，`graph.py`
+通过 `interrupt()` 支持最终回答人工审核，CLI 通过 `thread_id` 和
+`Command(resume=...)` 跨进程恢复。节点实现集中在 `nodes.py`，`graph.py`
+只保留 State 定义、路由、边和编译。
 
 ### 易错点
 

@@ -26,10 +26,14 @@ class LangxRagSettings(BaseSettings):
     siliconflow_chat_model: str
 
     default_top_k: int = Field(default=5, ge=1)
+    candidate_depth: int = Field(default=20, ge=1)
+    rrf_constant: int = Field(default=60, ge=1)
+    graph_max_rewrites: int = Field(default=1, ge=0, le=3)
     context_max_chars: int = Field(default=6000, gt=0)
     chat_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
 
     qdrant_path: Path = APP_ROOT / ".qdrant" / "data"
+    checkpoint_db_path: Path = APP_ROOT / ".langgraph" / "checkpoints.sqlite"
 
     @property
     def repository_root(self) -> Path:

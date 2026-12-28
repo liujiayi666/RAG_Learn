@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from langchain_core.documents import Document
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
+from langgraph.types import Command
+
+from langx_app.checkpointing import open_sqlite_checkpointer
+from langx_app.config import LangxRagSettings
+from langx_app.evidence import EvidenceDecision
+from langx_app.graph import create_initial_state, create_rag_graph
+
+
+def make_settings() -> LangxRagSettings:
+    return LangxRagSettings(
+        _env_file=None,
+        siliconflow_api_key="test-key",
+        siliconflow_base_url="https://example.test/v1",
+        embedding_model="test-embedding",
+        siliconflow_chat_model="test-chat",
+    )
+
+
+class CheckpointTests(unittest.TestCase):
+    @patch("langx_app.graph.open_vector_store")
+    @patch("langx_app.graph.create_chat_model")
+    def test_sqlite_checkpoint_resumes_interrupted_thread_in_new_connection(
+        self,
+        create_chat_model,
+        open_vector_store,
+    ) -> None:
+        create_chat_model.return_value = RunnableLambda(
+            lambda prompt_value: AIMessage(content="天坛占地 273 公顷 [1]。")
+        )
+        retriever = RunnableLambda(
+            lambda query: [
+                Document(
+                    page_content="天坛占地 273 公顷。",
+                    metadata={"chunk_id": "chunk-temple-area"},
+                )
+            ]
+        )
+        grader = lambda question, documents: EvidenceDecision(
+            sufficient=True,
+            reason="资料直接支持问题",
+        )
+        config = {"configurable": {"thread_id": "durable-review"}}
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            database_path = Path(temporary_directory) / "state" / "graph.sqlite"
+
+            with open_sqlite_checkpointer(database_path) as checkpointer:
+                _, first_graph = create_rag_graph(
+                    make_settings(),
+                    retriever=retriever,
+                    evidence_grader=grader,
+                    checkpointer=checkpointer,
+                    human_review=True,
+                )
+                interrupted = first_graph.invoke(
+                    create_initial_state("天坛占地多少公顷？"),
+                    config=config,
+                )
+
+            self.assertIn("__interrupt__", interrupted)
+            self.assertTrue(database_path.exists())
+
+            with open_sqlite_checkpointer(database_path) as checkpointer:
+                _, resumed_graph = create_rag_graph(
+                    make_settings(),
+                    retriever=retriever,
+                    evidence_grader=grader,
+                    checkpointer=checkpointer,
+                    human_review=True,
+                )
+                result = resumed_graph.invoke(
+                    Command(resume={"approved": True}),
+                    config=config,
+                )
+
+        self.assertTrue(result["human_approved"])
+        self.assertEqual(result["answer"], "天坛占地 273 公顷 [1]。")
+        open_vector_store.assert_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
