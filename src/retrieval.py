@@ -14,7 +14,7 @@ from langchain_qdrant import QdrantVectorStore
 
 from src.config import LangxRagSettings
 from src.embeddings import create_embeddings
-from src.indexing import COLLECTION_NAME
+from src.indexing import active_collection_name
 from src.ingestion import (
     create_child_splitter,
     load_documents,
@@ -28,7 +28,7 @@ def open_vector_store(
     return QdrantVectorStore.from_existing_collection(
         embedding=create_embeddings(settings),
         path=str(settings.qdrant_path),
-        collection_name=COLLECTION_NAME,
+        collection_name=active_collection_name(settings),
     )
 
 

@@ -103,6 +103,8 @@ def load_corpus(
     settings: LangxRagSettings,
     *,
     repository_root: Path | None = None,
+    doc_ids: set[str] | None = None,
+    skip_missing: bool = False,
 ) -> LoadedCorpus:
     repository_root = repository_root or settings.repository_root
     catalog_path = repository_root / "catalog" / "catalog.yaml"
@@ -129,7 +131,13 @@ def load_corpus(
     children: list[Document] = []
     parents: list[Document] = []
 
-    for doc_id, entry in entries.items():
+    selected_entries = [
+        (doc_id, entry)
+        for doc_id, entry in entries.items()
+        if doc_ids is None or doc_id in doc_ids
+    ]
+
+    for doc_id, entry in selected_entries:
         if not isinstance(entry, dict):
             raise IngestionError(f"{doc_id} 必须是对象")
 
@@ -150,6 +158,10 @@ def load_corpus(
             doc_id=doc_id,
         )
         source_path = repository_root / content_uri
+        if not source_path.is_file():
+            if skip_missing:
+                continue
+            raise IngestionError(f"{doc_id} 的资料文件不存在：{content_uri}")
         raw_text = source_path.read_text(encoding="utf-8").strip()
 
         if not raw_text:
@@ -292,10 +304,14 @@ def load_documents(
     settings: LangxRagSettings,
     *,
     repository_root: Path | None = None,
+    doc_ids: set[str] | None = None,
+    skip_missing: bool = False,
 ) -> list[Document]:
     return list(
         load_corpus(
             settings,
             repository_root=repository_root,
+            doc_ids=doc_ids,
+            skip_missing=skip_missing,
         ).children
     )

@@ -24,6 +24,7 @@ from src.indexing import COLLECTION_NAME
 def make_settings() -> LangxRagSettings:
     return LangxRagSettings(
         _env_file=None,
+        project_root=Path("/tmp/langx-evaluation-settings"),
         siliconflow_api_key="test-key",
         siliconflow_base_url="https://example.test/v1",
         embedding_model="test-embedding",

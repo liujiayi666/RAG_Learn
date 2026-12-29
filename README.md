@@ -4,6 +4,8 @@ This repository keeps the LangChain and LangGraph implementation. The earlier
 handwritten RAG line is archived under the Git tag
 `archive/handwritten-rag-20261229`.
 
+- [LangGraph incremental indexing](docs/incremental-indexing.md)
+
 ## Two entrypoints
 
 ```text
@@ -167,7 +169,9 @@ Configuration is read from the repository root `.env`.
 Local storage:
 
 ```text
-.qdrant/data                  # vector collection
+data/qdrant                   # vector collection
+data/registry/documents.json  # indexed local document registry
+data/manifests/index_manifest.json # active index build
 .langgraph/checkpoints.sqlite # graph checkpoints
 ```
 
@@ -186,14 +190,19 @@ time.
 
 ## Build the local index
 
-Only run when the source corpus, splitter, embedding model, or collection needs
-to be rebuilt:
+Detect local document changes and incrementally update the vector index:
 
 ```bash
-uv run python -m src.build_index
+uv run python scripts/ingest.py
 ```
 
-This command calls the configured embedding API.
+Force a full rebuild without reusing previous vectors:
+
+```bash
+uv run python scripts/rebuild.py
+```
+
+See [local document change detection and incremental indexing](docs/incremental-indexing.md).
 
 ## Run
 

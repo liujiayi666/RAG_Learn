@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from langchain_core.documents import Document
@@ -17,6 +18,7 @@ from src.retrieval import open_vector_store
 def make_settings() -> LangxRagSettings:
     return LangxRagSettings(
         _env_file=None,
+        project_root=Path("/tmp/langx-chain-settings"),
         siliconflow_api_key="test-key",
         siliconflow_base_url="https://example.test/v1",
         embedding_model="test-embedding",

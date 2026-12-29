@@ -1,39 +1,17 @@
 from __future__ import annotations
 
 from src.config import LangxRagSettings
-from src.indexing import COLLECTION_NAME, build_vector_store
-from src.ingestion import load_documents
+from src.index_pipeline import sync_local_documents
 
 
 def main() -> None:
-    settings = LangxRagSettings()
-    documents = load_documents(settings)
+    """兼容入口：执行一次带 Registry 检测的增量同步。"""
 
-    store = build_vector_store(settings, documents)
-
-    try:
-        collection = store.client.get_collection(COLLECTION_NAME)
-
-        print("collection:", COLLECTION_NAME)
-        print("documents:", len(documents))
-        print("points:", collection.points_count)
-
-        results = store.similarity_search_with_score(
-            "天坛占地多少公顷？",
-            k=3,
-        )
-
-        print("\nsearch results:")
-
-        for document, score in results:
-            print(
-                "score=", round(float(score), 4),
-                "doc_id=", document.metadata.get("doc_id"),
-                "h2=", document.metadata.get("h2"),
-                "content=", document.page_content[:100].replace("\n", " "),
-            )
-    finally:
-        store.client.close()
+    result = sync_local_documents(LangxRagSettings())
+    print("status:", result.status)
+    if result.build is not None:
+        print("collection:", result.build.collection_name)
+        print("manifest:", result.build.manifest_path)
 
 
 if __name__ == "__main__":

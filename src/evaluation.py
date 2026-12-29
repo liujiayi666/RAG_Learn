@@ -19,7 +19,7 @@ from src.config import (
     RetrievalMode,
 )
 from src.graph import create_initial_state, create_rag_graph
-from src.indexing import COLLECTION_NAME
+from src.indexing import active_collection_name
 
 QUESTION_BANK_PATH = REPOSITORY_ROOT / "tests" / "question_bank.yaml"
 EVALUATION_DIR = APP_ROOT / ".qdrant" / "evaluations"
@@ -363,7 +363,7 @@ def evaluate_mode(
         "chat_model": settings.siliconflow_chat_model,
         "retrieval": {
             "mode": retrieval_mode,
-            "collection_name": COLLECTION_NAME,
+            "collection_name": active_collection_name(settings),
             "default_top_k": settings.default_top_k,
             "candidate_depth": settings.candidate_depth,
             "dense_weight": settings.dense_weight,

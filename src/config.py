@@ -20,6 +20,7 @@ class LangxRagSettings(BaseSettings):
         env_ignore_empty=True,
     )
 
+    project_root: Path = APP_ROOT
     siliconflow_api_key: SecretStr
     siliconflow_base_url: str
     embedding_model: str
@@ -49,7 +50,7 @@ class LangxRagSettings(BaseSettings):
     )
     ragas_retry_max_retries: int = Field(default=3, ge=0, le=5)
 
-    qdrant_path: Path = APP_ROOT / ".qdrant" / "data"
+    qdrant_path: Path = APP_ROOT / "data" / "qdrant"
     checkpoint_db_path: Path = APP_ROOT / ".langgraph" / "checkpoints.sqlite"
 
     @model_validator(mode="after")
@@ -66,4 +67,16 @@ class LangxRagSettings(BaseSettings):
 
     @property
     def repository_root(self) -> Path:
-        return REPOSITORY_ROOT
+        return self.project_root
+
+    @property
+    def data_dir(self) -> Path:
+        return self.project_root / "data"
+
+    @property
+    def registry_path(self) -> Path:
+        return self.data_dir / "registry" / "documents.json"
+
+    @property
+    def manifest_dir(self) -> Path:
+        return self.data_dir / "manifests"
