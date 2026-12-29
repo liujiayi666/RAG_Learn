@@ -1,277 +1,208 @@
 from __future__ import annotations
 
-import math
 import unittest
-from dataclasses import dataclass
-from typing import Any
-from unittest.mock import patch
+from unittest.mock import ANY, Mock, patch
 
-from rag.retrieval.bm25 import BM25RetrievalError, BM25Retriever
-from rag.retrieval.fusion import reciprocal_rank_fusion
-from rag.retrieval.hybrid import HybridRetriever
-from rag.retrieval.qdrant_store import QdrantStoreError, scroll_all_payloads
-from rag.retrieval.retriever import RetrievedChunk
+from langchain_core.documents import Document
+from langchain_core.runnables import RunnableLambda
+
+from src.config import LangxRagSettings
+from src.parent_store import ParentStore
+from src.retrieval import (
+    create_bm25_retriever,
+    create_hybrid_child_retriever,
+    create_parent_document_retriever,
+    jieba_tokenize,
+)
 
 
-def make_chunk(
-    chunk_id: str,
+def make_settings(
     *,
-    score: float = 0.0,
-    payload: dict[str, Any] | None = None,
-) -> RetrievedChunk:
-    return RetrievedChunk(
-        score=score,
-        payload=payload
-        or {
-            "chunk_id": chunk_id,
-            "content": f"content-{chunk_id}",
-        },
+    dense_weight: float = 0.5,
+    bm25_weight: float = 0.5,
+) -> LangxRagSettings:
+    return LangxRagSettings(
+        _env_file=None,
+        siliconflow_api_key="test-key",
+        siliconflow_base_url="https://example.test/v1",
+        embedding_model="test-embedding",
+        siliconflow_chat_model="test-chat",
+        default_top_k=2,
+        candidate_depth=20,
+        dense_weight=dense_weight,
+        bm25_weight=bm25_weight,
+        rrf_constant=60,
     )
 
 
-class BM25RetrieverTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.retriever = BM25Retriever(
-            [
-                {
-                    "chunk_id": "history-1",
-                    "doc_id": "history",
-                    "content": "故宫博物院成立于1925年10月10日。",
-                    "attraction": "forbidden_city",
-                },
-                {
-                    "chunk_id": "summer-1",
-                    "doc_id": "summer",
-                    "content": "颐和园的前身是清漪园。",
-                    "attraction": "summer_palace",
-                },
-                {
-                    "chunk_id": "ticket-1",
-                    "doc_id": "ticket",
-                    "content": "天坛联票包含祈年殿、回音壁和圜丘坛。",
-                    "attraction": "temple_of_heaven",
-                    "category": "visiting",
-                },
-            ]
-        )
+class RetrievalTests(unittest.TestCase):
+    def test_jieba_tokenizer_keeps_chinese_text_without_spaces(self) -> None:
+        tokens = jieba_tokenize("天坛占地273公顷")
 
-    def test_returns_lexically_matching_chunk(self) -> None:
-        hits = self.retriever.retrieve("清漪园", top_k=2)
+        self.assertTrue(tokens)
+        self.assertEqual("".join(tokens), "天坛占地273公顷")
 
-        self.assertEqual(len(hits), 1)
-        self.assertEqual(hits[0].payload["doc_id"], "summer")
-
-    def test_applies_filters_before_top_k(self) -> None:
-        hits = self.retriever.retrieve(
-            "联票包含什么",
-            top_k=2,
-            attraction="temple_of_heaven",
-            category="visiting",
-        )
-        wrong_attraction = self.retriever.retrieve(
-            "联票包含什么",
-            attraction="forbidden_city",
-        )
-
-        self.assertEqual(hits[0].payload["doc_id"], "ticket")
-        self.assertEqual(wrong_attraction, [])
-
-    def test_returns_empty_without_lexical_overlap(self) -> None:
-        self.assertEqual(self.retriever.retrieve("火星"), [])
-
-    def test_rejects_duplicate_chunk_ids(self) -> None:
-        payload = {
-            "chunk_id": "duplicate",
-            "content": "故宫资料",
-        }
-
-        with self.assertRaises(BM25RetrievalError):
-            BM25Retriever([payload, payload])
-
-
-class ReciprocalRankFusionTests(unittest.TestCase):
-    def test_fuses_ranks_and_limit(self) -> None:
-        dense = [
-            make_chunk("A", score=0.91),
-            make_chunk("B", score=0.72),
-            make_chunk("C", score=0.65),
-        ]
-        bm25 = [
-            make_chunk("C", score=18.5),
-            make_chunk("A", score=11.2),
-            make_chunk("D", score=4.3),
-        ]
-
-        fused = reciprocal_rank_fusion(
-            [dense, bm25],
-            rank_constant=60,
-            limit=3,
-        )
-
-        self.assertEqual(
-            [chunk.payload["chunk_id"] for chunk in fused],
-            ["A", "C", "B"],
-        )
-        self.assertTrue(
-            math.isclose(fused[0].score, 1 / 61 + 1 / 62)
-        )
-
-    def test_rejects_duplicate_chunk_in_one_ranked_list(self) -> None:
-        with self.assertRaisesRegex(ValueError, "重复"):
-            reciprocal_rank_fusion([[make_chunk("A"), make_chunk("A")]])
-
-    def test_rejects_inconsistent_payload_for_same_chunk(self) -> None:
-        first = make_chunk("A")
-        second = RetrievedChunk(
-            score=0.0,
-            payload={
-                "chunk_id": "A",
-                "content": "different-content",
-            },
-        )
-
-        with self.assertRaisesRegex(ValueError, "payload"):
-            reciprocal_rank_fusion([[first], [second]])
-
-
-@dataclass
-class FakeRecord:
-    id: int
-    payload: dict[str, Any] | None
-
-
-class FakeQdrantClient:
-    def __init__(self, pages: list[tuple[list[FakeRecord], Any]]) -> None:
-        self.pages = pages
-        self.calls: list[dict[str, Any]] = []
-
-    def scroll(self, **kwargs: Any) -> tuple[list[FakeRecord], Any]:
-        self.calls.append(kwargs)
-        page_index = 0 if kwargs["offset"] is None else 1
-        return self.pages[page_index]
-
-
-class ScrollPayloadTests(unittest.TestCase):
-    def test_reads_all_pages_without_vectors(self) -> None:
-        client = FakeQdrantClient(
-            [
-                ([FakeRecord(1, {"content": "first"})], "next-page"),
-                ([FakeRecord(2, {"content": "second"})], None),
-            ]
-        )
-
-        payloads = scroll_all_payloads(
-            client,  # type: ignore[arg-type]
-            collection_name="test_collection",
-            page_size=1,
-        )
-
-        self.assertEqual(
-            payloads,
-            [{"content": "first"}, {"content": "second"}],
-        )
-        self.assertEqual(
-            [call["offset"] for call in client.calls],
-            [None, "next-page"],
-        )
-        self.assertTrue(
-            all(call["with_vectors"] is False for call in client.calls)
-        )
-
-    def test_rejects_missing_payload(self) -> None:
-        client = FakeQdrantClient([([FakeRecord(1, None)], None)])
-
-        with self.assertRaises(QdrantStoreError):
-            scroll_all_payloads(
-                client,  # type: ignore[arg-type]
-                collection_name="test_collection",
-            )
-
-
-class FakeDenseRetriever:
-    instances: list[FakeDenseRetriever] = []
-
-    def __init__(self, settings: object) -> None:
-        self.settings = settings
-        self.client = object()
-        self.collection_name = "test_collection"
-        self.closed = False
-        self.calls: list[dict[str, Any]] = []
-        self.__class__.instances.append(self)
-
-    def retrieve(
+    @patch("src.retrieval.EnsembleRetriever")
+    @patch("src.retrieval.BM25Retriever")
+    @patch("src.retrieval.load_documents")
+    def test_hybrid_retriever_uses_official_ensemble_and_deduplicates_by_chunk_id(
         self,
-        question: str,
-        *,
-        top_k: int | None = None,
-        attraction: str | None = None,
-        category: str | None = None,
-    ) -> list[RetrievedChunk]:
-        self.calls.append(
-            {
-                "question": question,
-                "top_k": top_k,
-                "attraction": attraction,
-                "category": category,
-            }
-        )
-        return []
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class HybridRetrieverTests(unittest.TestCase):
-    def test_uses_same_client_filters_and_candidate_depth(self) -> None:
-        FakeDenseRetriever.instances.clear()
-        payloads = [
-            {
-                "chunk_id": "summer-1",
-                "content": "颐和园的前身是清漪园。",
-                "attraction": "summer_palace",
-                "category": "history",
-            }
+        load_documents,
+        bm25_class,
+        ensemble_class,
+    ) -> None:
+        settings = make_settings()
+        documents = [
+            Document(
+                page_content="天坛占地 273 公顷。",
+                metadata={"chunk_id": "a"},
+            )
         ]
+        load_documents.return_value = documents
+        vector_store = Mock()
+        dense_retriever = RunnableLambda(lambda query: [])
+        vector_store.as_retriever.return_value = dense_retriever
+        bm25_retriever = RunnableLambda(lambda query: [])
+        bm25_class.from_documents.return_value = bm25_retriever
 
-        with (
-            patch(
-                "rag.retrieval.hybrid.QdrantRetriever",
-                FakeDenseRetriever,
+        fused = [
+            Document(page_content=f"doc-{index}", metadata={"chunk_id": str(index)})
+            for index in range(4)
+        ]
+        ensemble_class.return_value = RunnableLambda(lambda query: fused)
+
+        retriever = create_hybrid_child_retriever(
+            vector_store,
+            settings,
+        )
+        result = retriever.invoke("天坛占地多少公顷？")
+
+        vector_store.as_retriever.assert_called_once_with(
+            search_kwargs={"k": 20}
+        )
+        bm25_class.from_documents.assert_called_once_with(
+            documents,
+            k=20,
+            preprocess_func=jieba_tokenize,
+        )
+        ensemble_class.assert_called_once_with(
+            retrievers=[dense_retriever, bm25_retriever],
+            weights=[0.5, 0.5],
+            c=60,
+            id_key="chunk_id",
+        )
+        self.assertEqual(result, fused[:2])
+
+    @patch("src.retrieval.EnsembleRetriever")
+    @patch("src.retrieval.BM25Retriever")
+    @patch("src.retrieval.load_documents")
+    def test_hybrid_retriever_uses_configured_weights(
+        self,
+        load_documents,
+        bm25_class,
+        ensemble_class,
+    ) -> None:
+        load_documents.return_value = []
+        bm25_class.from_documents.return_value = RunnableLambda(
+            lambda query: []
+        )
+        ensemble_class.return_value = RunnableLambda(
+            lambda query: []
+        )
+        vector_store = Mock()
+        vector_store.as_retriever.return_value = RunnableLambda(
+            lambda query: []
+        )
+
+        create_hybrid_child_retriever(
+            vector_store,
+            make_settings(
+                dense_weight=0.4,
+                bm25_weight=0.6,
             ),
-            patch(
-                "rag.retrieval.hybrid.scroll_all_payloads",
-                return_value=payloads,
-            ) as scroll,
-        ):
-            retriever = HybridRetriever(
-                object(),  # type: ignore[arg-type]
-                candidate_k=7,
-            )
-            hits = retriever.retrieve(
-                "清漪园",
-                top_k=2,
-                attraction="summer_palace",
-                category="history",
-            )
+        )
 
-            dense = FakeDenseRetriever.instances[0]
-            scroll.assert_called_once_with(
-                dense.client,
-                collection_name=dense.collection_name,
-            )
-            self.assertEqual(
-                dense.calls[0],
-                {
-                    "question": "清漪园",
-                    "top_k": 7,
-                    "attraction": "summer_palace",
-                    "category": "history",
+        self.assertEqual(
+            ensemble_class.call_args.kwargs["weights"],
+            [0.4, 0.6],
+        )
+
+    @patch("src.retrieval.EnsembleRetriever")
+    @patch("src.retrieval.BM25Retriever")
+    @patch("src.retrieval.ParentDocumentRetriever")
+    def test_parent_document_retriever_uses_official_parent_expansion_and_parent_bm25(
+        self,
+        parent_retriever_class,
+        bm25_class,
+        ensemble_class,
+    ) -> None:
+        settings = make_settings()
+        parents = [
+            Document(
+                id=f"parent-{index}",
+                page_content=f"完整章节 {index}",
+                metadata={
+                    "document_kind": "parent",
+                    "parent_id": f"parent-{index}",
                 },
             )
-            self.assertEqual(hits[0].payload["chunk_id"], "summer-1")
+            for index in range(4)
+        ]
+        parent_store = ParentStore(parents)
+        vector_store = Mock()
+        dense_parent_retriever = RunnableLambda(
+            lambda query: [parents[0]]
+        )
+        parent_retriever_class.return_value = dense_parent_retriever
+        bm25_parent_retriever = RunnableLambda(
+            lambda query: [parents[1]]
+        )
+        bm25_class.from_documents.return_value = bm25_parent_retriever
+        ensemble_class.return_value = RunnableLambda(
+            lambda query: parents
+        )
 
-            retriever.close()
-            self.assertTrue(dense.closed)
+        retriever = create_parent_document_retriever(
+            vector_store,
+            settings,
+            parent_store=parent_store,
+            parent_documents=parents,
+        )
+        result = retriever.invoke("天坛占地多少公顷？")
+
+        parent_retriever_class.assert_called_once_with(
+            vectorstore=vector_store,
+            docstore=parent_store.docstore,
+            child_splitter=ANY,
+            parent_splitter=None,
+            id_key="parent_id",
+            search_kwargs={"k": 20},
+        )
+        bm25_class.from_documents.assert_called_once_with(
+            parents,
+            k=20,
+            preprocess_func=jieba_tokenize,
+        )
+        ensemble_class.assert_called_once_with(
+            retrievers=[
+                dense_parent_retriever,
+                bm25_parent_retriever,
+            ],
+            weights=[0.5, 0.5],
+            c=60,
+            id_key="parent_id",
+        )
+        self.assertEqual(result, parents[:2])
+
+    def test_bm25_retriever_builds_from_catalog_documents(self) -> None:
+        retriever = create_bm25_retriever(make_settings())
+
+        results = retriever.invoke("天坛占地多少公顷？")
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all("chunk_id" in document.metadata for document in results)
+        )
 
 
 if __name__ == "__main__":

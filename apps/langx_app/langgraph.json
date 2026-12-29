@@ -1,8 +1,0 @@
-{
-  "python_version": "3.12",
-  "dependencies": ["."],
-  "graphs": {
-    "langx_rag": "./src/langx_app/studio.py:graph"
-  },
-  "env": "../../.env"
-}

@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
-from rag.config import RagSettings
-from rag.evaluation.cases import EvaluationCase
+from src.config import LangxRagSettings
+from src.evaluation_cases import EvaluationCase
 
 try:
     from ragas import Dataset
@@ -96,8 +96,8 @@ class FakeEvaluatorContext:
         return None
 
 
-def make_rag_settings() -> RagSettings:
-    return RagSettings(
+def make_rag_settings() -> LangxRagSettings:
+    return LangxRagSettings(
         _env_file=None,
         siliconflow_api_key="test-key",
         siliconflow_base_url="https://example.test/v1",
@@ -468,7 +468,7 @@ class EvaluateRagasScriptTests(unittest.TestCase):
                     return_value=FakeEvaluatorContext(),
                 ),
                 patch(
-                    "scripts.evaluate_ragas.RagSettings",
+                    "scripts.evaluate_ragas.LangxRagSettings",
                     return_value=make_rag_settings(),
                 ),
                 patch(
@@ -580,7 +580,7 @@ class EvaluateRagasScriptTests(unittest.TestCase):
                     return_value=FakeEvaluatorContext(),
                 ),
                 patch(
-                    "scripts.evaluate_ragas.RagSettings",
+                    "scripts.evaluate_ragas.LangxRagSettings",
                     return_value=make_rag_settings(),
                 ),
                 patch(
