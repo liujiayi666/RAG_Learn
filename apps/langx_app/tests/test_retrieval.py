@@ -9,8 +9,6 @@ from langchain_core.runnables import RunnableLambda
 from langx_app.config import LangxRagSettings
 from langx_app.parent_store import ParentStore
 from langx_app.retrieval import (
-    BM25_WEIGHT,
-    DENSE_WEIGHT,
     create_bm25_retriever,
     create_hybrid_child_retriever,
     create_parent_document_retriever,
@@ -18,7 +16,11 @@ from langx_app.retrieval import (
 )
 
 
-def make_settings() -> LangxRagSettings:
+def make_settings(
+    *,
+    dense_weight: float = 0.5,
+    bm25_weight: float = 0.5,
+) -> LangxRagSettings:
     return LangxRagSettings(
         _env_file=None,
         siliconflow_api_key="test-key",
@@ -27,6 +29,8 @@ def make_settings() -> LangxRagSettings:
         siliconflow_chat_model="test-chat",
         default_top_k=2,
         candidate_depth=20,
+        dense_weight=dense_weight,
+        bm25_weight=bm25_weight,
         rrf_constant=60,
     )
 
@@ -83,11 +87,45 @@ class RetrievalTests(unittest.TestCase):
         )
         ensemble_class.assert_called_once_with(
             retrievers=[dense_retriever, bm25_retriever],
-            weights=[DENSE_WEIGHT, BM25_WEIGHT],
+            weights=[0.5, 0.5],
             c=60,
             id_key="chunk_id",
         )
         self.assertEqual(result, fused[:2])
+
+    @patch("langx_app.retrieval.EnsembleRetriever")
+    @patch("langx_app.retrieval.BM25Retriever")
+    @patch("langx_app.retrieval.load_documents")
+    def test_hybrid_retriever_uses_configured_weights(
+        self,
+        load_documents,
+        bm25_class,
+        ensemble_class,
+    ) -> None:
+        load_documents.return_value = []
+        bm25_class.from_documents.return_value = RunnableLambda(
+            lambda query: []
+        )
+        ensemble_class.return_value = RunnableLambda(
+            lambda query: []
+        )
+        vector_store = Mock()
+        vector_store.as_retriever.return_value = RunnableLambda(
+            lambda query: []
+        )
+
+        create_hybrid_child_retriever(
+            vector_store,
+            make_settings(
+                dense_weight=0.4,
+                bm25_weight=0.6,
+            ),
+        )
+
+        self.assertEqual(
+            ensemble_class.call_args.kwargs["weights"],
+            [0.4, 0.6],
+        )
 
     @patch("langx_app.retrieval.EnsembleRetriever")
     @patch("langx_app.retrieval.BM25Retriever")
@@ -150,7 +188,7 @@ class RetrievalTests(unittest.TestCase):
                 dense_parent_retriever,
                 bm25_parent_retriever,
             ],
-            weights=[DENSE_WEIGHT, BM25_WEIGHT],
+            weights=[0.5, 0.5],
             c=60,
             id_key="parent_id",
         )

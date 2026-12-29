@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 APP_ROOT = Path(__file__).resolve().parents[2]
@@ -29,6 +30,8 @@ class LangxRagSettings(BaseSettings):
 
     default_top_k: int = Field(default=5, ge=1)
     candidate_depth: int = Field(default=20, ge=1)
+    dense_weight: float = Field(default=0.5, gt=0.0, lt=1.0)
+    bm25_weight: float = Field(default=0.5, gt=0.0, lt=1.0)
     rrf_constant: int = Field(default=60, ge=1)
     graph_max_rewrites: int = Field(default=1, ge=0, le=3)
     retrieval_mode: RetrievalMode = "parent_document"
@@ -37,6 +40,18 @@ class LangxRagSettings(BaseSettings):
 
     qdrant_path: Path = APP_ROOT / ".qdrant" / "data"
     checkpoint_db_path: Path = APP_ROOT / ".langgraph" / "checkpoints.sqlite"
+
+    @model_validator(mode="after")
+    def validate_retrieval_weights(self) -> Self:
+        if not math.isclose(
+            self.dense_weight + self.bm25_weight,
+            1.0,
+            abs_tol=1e-9,
+        ):
+            raise ValueError(
+                "dense_weight 与 bm25_weight 之和必须为 1"
+            )
+        return self
 
     @property
     def repository_root(self) -> Path:

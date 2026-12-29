@@ -21,9 +21,6 @@ from langx_app.ingestion import (
 )
 from langx_app.parent_store import ParentStore
 
-DENSE_WEIGHT = 0.5
-BM25_WEIGHT = 0.5
-
 
 def open_vector_store(
     settings: LangxRagSettings,
@@ -83,7 +80,10 @@ def create_hybrid_child_retriever(
 
     ensemble = EnsembleRetriever(
         retrievers=[dense_retriever, bm25_retriever],
-        weights=[DENSE_WEIGHT, BM25_WEIGHT],
+        weights=[
+            settings.dense_weight,
+            settings.bm25_weight,
+        ],
         c=settings.rrf_constant,
         id_key="chunk_id",
     )
@@ -119,7 +119,10 @@ def create_parent_document_retriever(
     )
     ensemble = EnsembleRetriever(
         retrievers=[dense_retriever, bm25_retriever],
-        weights=[DENSE_WEIGHT, BM25_WEIGHT],
+        weights=[
+            settings.dense_weight,
+            settings.bm25_weight,
+        ],
         c=settings.rrf_constant,
         id_key="parent_id",
     )

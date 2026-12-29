@@ -24,6 +24,7 @@ METRIC_NAMES = (
     "context_recall",
 )
 
+
 class RagasEvaluator:
     def __init__(
         self,
@@ -35,11 +36,13 @@ class RagasEvaluator:
         self._client = client or AsyncOpenAI(
             api_key=settings.siliconflow_api_key.get_secret_value(),
             base_url=settings.siliconflow_base_url,
+            timeout=settings.ragas_request_timeout_seconds,
+            max_retries=settings.ragas_max_retries,
         )
         judge_llm = llm_factory(
             settings.ragas_judge_model,
-            client = self._client,
-            temperature=settings.ragas_judge_temperature
+            client=self._client,
+            temperature=settings.ragas_judge_temperature,
         )
         judge_embeddings = OpenAIEmbeddings(
             client=self._client,
@@ -57,7 +60,28 @@ class RagasEvaluator:
         )
         self._context_recall = ContextRecall(llm=judge_llm)
 
-    async def score_case(self, case: EvaluationCase) -> dict[str, Any]:
+    async def score_case(
+        self,
+        case: EvaluationCase,
+        *,
+        metric_names: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
+        selected_metrics = (
+            METRIC_NAMES
+            if metric_names is None
+            else tuple(
+                name
+                for name in METRIC_NAMES
+                if name in set(metric_names)
+            )
+        )
+        unknown_metrics = set(metric_names or ()) - set(METRIC_NAMES)
+        if unknown_metrics:
+            raise ValueError(
+                "未知 Ragas 指标："
+                + ", ".join(sorted(unknown_metrics))
+            )
+
         callables = {
             "faithfulness": lambda: self._faithfulness.ascore(
                 user_input=case.question,
@@ -82,7 +106,8 @@ class RagasEvaluator:
 
         scores: dict[str, dict[str, Any]] = {}
 
-        for name in METRIC_NAMES:
+        for name in selected_metrics:
+            print(f"  {case.id} {name}: start", flush=True)
             try:
                 result = await callables[name]()
             except Exception as error:
@@ -91,9 +116,18 @@ class RagasEvaluator:
                     "reason": None,
                     "error": f"{type(error).__name__}: {error}",
                 }
+                print(
+                    f"  {case.id} {name}: error",
+                    flush=True,
+                )
                 continue
 
             scores[name] = self._serialize_result(result)
+            print(
+                f"  {case.id} {name}: "
+                f"{scores[name]['value']}",
+                flush=True,
+            )
 
         return {
             "id": case.id,
@@ -103,6 +137,7 @@ class RagasEvaluator:
             "scores": scores,
             "manual_review": dict(case.manual_review),
         }
+
     async def evaluate(
         self,
         cases: Sequence[EvaluationCase],

@@ -62,10 +62,18 @@ Important parts:
 ## Retrieval modes
 
 ```dotenv
-RETRIEVAL_MODE=hybrid_child
+RETRIEVAL_MODE=parent_document
+DENSE_WEIGHT=0.5
+BM25_WEIGHT=0.5
 ```
 
-### `hybrid_child` (default)
+`DENSE_WEIGHT` and `BM25_WEIGHT` must both be positive and sum to `1.0`.
+They configure the weighted RRF passed to `EnsembleRetriever` in both
+retrieval modes. `DENSE_WEIGHT=0.4` / `BM25_WEIGHT=0.6` is a valid experiment
+override, but it is not assumed to be universally better; evaluate it on the
+fixed question set before changing defaults.
+
+### `hybrid_child`
 
 ```text
 Dense Child + BM25 Child
@@ -80,7 +88,7 @@ Advantages:
 - Citation keeps the exact matched `chunk_id`;
 - frontend can highlight the exact matched fragment.
 
-### `parent_document`
+### `parent_document` (default)
 
 ```text
 ParentDocumentRetriever
@@ -165,13 +173,16 @@ apps/langx_app/.langgraph/checkpoints.sqlite # graph checkpoints
 Qdrant collection schema is now:
 
 ```text
-langchain_attractions_v2
+langchain_attractions_v3
 ```
 
 It stores `document_id`, `document_revision_id`, `parent_id`,
 `document_kind`, `part_index`, and `chunk_id`. The old v1 collection is not used
-by the new retrieval modes. BM25 is rebuilt in memory from the repository
-Catalog at graph construction time.
+by the new retrieval modes. `v3` rebuilds the collection with the same
+canonical `# title / ## section` header layout as the legacy indexer; `v2`
+embedded the splitter's rewritten header whitespace and must not be reused.
+BM25 is rebuilt in memory from the repository Catalog at graph construction
+time.
 
 ## Build the local index
 
@@ -261,6 +272,63 @@ call real embedding or chat APIs:
 cd apps/langx_app
 uv run --frozen python -m unittest discover -s tests -v
 ```
+
+## Ragas evaluation
+
+The evaluation exporter runs the repository's 20-case question bank through
+the LangGraph and writes reports compatible with the root project's existing
+`scripts/evaluate_ragas.py`.
+
+First check the dataset and selected modes without model calls:
+
+```bash
+cd apps/langx_app
+uv run --frozen python scripts/evaluate_graph.py --dry-run
+```
+
+Generate both mode reports (this calls the embedding, grading, rewrite, and
+chat models):
+
+```bash
+uv run --env-file ../../.env \
+  python scripts/evaluate_graph.py --retrieval-mode both
+```
+
+Reports are written to:
+
+```text
+apps/langx_app/.qdrant/evaluations/rag_langx_hybrid_child_<run>.json
+apps/langx_app/.qdrant/evaluations/rag_langx_parent_document_<run>.json
+```
+
+Each report records the retrieval mode, collection name, Top-K, candidate depth,
+Dense/BM25 weights, and RRF constant so later comparisons remain reproducible.
+
+Use the root project's Ragas environment for the judge:
+
+```bash
+cd /Users/liujiayi/Documents/code/Learn--/Beijing-Attractions-RAG
+
+.venv/bin/python scripts/evaluate_ragas.py \
+  apps/langx_app/.qdrant/evaluations/rag_langx_hybrid_child_<run>.json \
+  --dry-run
+
+.venv/bin/python scripts/evaluate_ragas.py \
+  apps/langx_app/.qdrant/evaluations/rag_langx_parent_document_<run>.json \
+  --dry-run
+
+# Real judge calls
+.venv/bin/python scripts/evaluate_ragas.py \
+  apps/langx_app/.qdrant/evaluations/rag_langx_hybrid_child_<run>.json
+
+.venv/bin/python scripts/evaluate_ragas.py \
+  apps/langx_app/.qdrant/evaluations/rag_langx_parent_document_<run>.json
+```
+
+The report's `context_text` uses the documents that mode actually exposed to
+the generation model: Child Chunks for `hybrid_child`, Parent Sections for
+`parent_document`. Ragas scores the 15 answerable cases; refusal behavior on
+`q16`–`q20` and citation warnings should be reviewed separately.
 
 ## Inspect the graph
 

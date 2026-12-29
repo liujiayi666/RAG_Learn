@@ -5,7 +5,9 @@ import math
 import unittest
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
+from rag.config import RagSettings
 from rag.evaluation.cases import EvaluationCase
 
 try:
@@ -93,6 +95,48 @@ def make_evaluator(
     "需要安装 evaluation extra：uv sync --extra evaluation",
 )
 class RagasEvaluatorTests(unittest.TestCase):
+    @patch("rag.evaluation.ragas_evaluator.ContextRecall")
+    @patch("rag.evaluation.ragas_evaluator.ContextPrecisionWithReference")
+    @patch("rag.evaluation.ragas_evaluator.AnswerRelevancy")
+    @patch("rag.evaluation.ragas_evaluator.Faithfulness")
+    @patch("rag.evaluation.ragas_evaluator.OpenAIEmbeddings")
+    @patch("rag.evaluation.ragas_evaluator.llm_factory")
+    @patch("rag.evaluation.ragas_evaluator.AsyncOpenAI")
+    def test_owned_client_uses_bounded_timeout_and_retries(
+        self,
+        async_openai,
+        llm_factory,
+        embeddings,
+        faithfulness,
+        answer_relevancy,
+        context_precision,
+        context_recall,
+    ) -> None:
+        settings = RagSettings(
+            _env_file=None,
+            siliconflow_api_key="test-key",
+            siliconflow_base_url="https://example.test/v1",
+            embedding_model="test-embedding",
+            siliconflow_chat_model="test-chat",
+            ragas_request_timeout_seconds=45.0,
+            ragas_max_retries=2,
+        )
+
+        RagasEvaluator(settings)
+
+        async_openai.assert_called_once_with(
+            api_key="test-key",
+            base_url="https://example.test/v1",
+            timeout=45.0,
+            max_retries=2,
+        )
+        llm_factory.assert_called_once()
+        embeddings.assert_called_once()
+        faithfulness.assert_called_once()
+        answer_relevancy.assert_called_once()
+        context_precision.assert_called_once()
+        context_recall.assert_called_once()
+
     def test_score_case_maps_fields_to_each_metric(self) -> None:
         evaluator, metrics, _ = make_evaluator()
         case = make_case()
@@ -166,6 +210,36 @@ class RagasEvaluatorTests(unittest.TestCase):
         self.assertEqual(result["scores"]["answer_relevancy"]["value"], 0.8)
         self.assertEqual(result["scores"]["context_precision"]["value"], 0.7)
         self.assertEqual(result["scores"]["context_recall"]["value"], 0.6)
+
+    def test_score_case_can_run_only_selected_metrics(self) -> None:
+        evaluator, metrics, _ = make_evaluator()
+
+        result = asyncio.run(
+            evaluator.score_case(
+                make_case(),
+                metric_names=("faithfulness", "context_recall"),
+            )
+        )
+
+        self.assertEqual(
+            set(result["scores"]),
+            {"faithfulness", "context_recall"},
+        )
+        self.assertEqual(len(metrics["faithfulness"].calls), 1)
+        self.assertEqual(len(metrics["context_recall"].calls), 1)
+        self.assertEqual(len(metrics["answer_relevancy"].calls), 0)
+        self.assertEqual(len(metrics["context_precision"].calls), 0)
+
+    def test_score_case_rejects_unknown_metric(self) -> None:
+        evaluator, _, _ = make_evaluator()
+
+        with self.assertRaisesRegex(ValueError, "unknown_metric"):
+            asyncio.run(
+                evaluator.score_case(
+                    make_case(),
+                    metric_names=("unknown_metric",),
+                )
+            )
 
     def test_non_finite_and_invalid_values_become_none(self) -> None:
         evaluator, _, _ = make_evaluator(

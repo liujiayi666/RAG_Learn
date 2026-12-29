@@ -57,14 +57,11 @@ class IngestionTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            any(
-                doc.page_content.startswith(f"# {doc.metadata['h1']}")
-                for doc in forbidden_history_chunks
-            )
-        )
-        self.assertTrue(
-            any(
-                doc.page_content.startswith(f"## {doc.metadata['h2']}")
+            all(
+                doc.page_content.startswith(
+                    f"# {doc.metadata['h1']}\n"
+                    f"## {doc.metadata['h2']}\n\n"
+                )
                 for doc in forbidden_history_chunks
             )
         )
@@ -125,6 +122,42 @@ class IngestionTests(unittest.TestCase):
         self.assertIn("186 万件", parent.page_content)
         self.assertEqual(parent.page_content.count("紫禁城于明永乐"), 1)
         self.assertEqual(parent.page_content.count("186 万件"), 1)
+
+    def test_matches_legacy_canonical_heading_layout(self) -> None:
+        corpus = load_corpus(make_settings())
+
+        parent = next(
+            item
+            for item in corpus.parents
+            if item.metadata["doc_id"] == "forbidden-city-history"
+            and item.metadata["h2"] == "故宫与故宫博物院"
+        )
+
+        self.assertTrue(
+            parent.page_content.startswith(
+                "# 故宫概况与历史沿革\n"
+                "## 故宫与故宫博物院\n\n"
+                "故宫博物院以"
+            )
+        )
+        self.assertIn("1925 年 10 月 10 日", parent.page_content)
+        self.assertIn("。  \n“故宫”", parent.page_content)
+
+        section_children = [
+            child
+            for child in corpus.children
+            if child.metadata["parent_id"] == parent.metadata["parent_id"]
+        ]
+        self.assertTrue(section_children)
+        self.assertTrue(
+            all(
+                child.page_content.startswith(
+                    "# 故宫概况与历史沿革\n"
+                    "## 故宫与故宫博物院\n\n"
+                )
+                for child in section_children
+            )
+        )
 
     def test_rejects_unsupported_media_type(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

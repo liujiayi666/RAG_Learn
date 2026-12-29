@@ -10,8 +10,9 @@ from langx_app.embeddings import create_embeddings
 from langx_app.ids import point_id_for_chunk
 from langx_app.ingestion import load_documents
 
-# v2 stores document_revision_id / parent_id / document_kind metadata.
-COLLECTION_NAME = "langchain_attractions_v2"
+# v3 stores the legacy-compatible canonical heading layout.
+# v2 embedded splitter-rendered header whitespace and changed dense ranking.
+COLLECTION_NAME = "langchain_attractions_v3"
 
 
 def prepare_documents(documents: Sequence[Document]) -> list[Document]:
@@ -55,4 +56,5 @@ def build_vector_store(
         embedding=embeddings,
         path=str(settings.qdrant_path),
         collection_name=COLLECTION_NAME,
+        force_recreate=True,
     )

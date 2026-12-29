@@ -87,6 +87,7 @@ class IndexingTests(unittest.TestCase):
             embedding=create_embeddings.return_value,
             path="/tmp/langchain-app-test/qdrant",
             collection_name=COLLECTION_NAME,
+            force_recreate=True,
         )
         self.assertIs(store, from_documents.return_value)
 

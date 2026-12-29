@@ -72,12 +72,30 @@ def _parent_id(
     return hashlib.sha256(identity).hexdigest()
 
 
-def create_child_splitter() -> RecursiveCharacterTextSplitter:
+def create_child_splitter(
+    *,
+    chunk_size: int = 300,
+    chunk_overlap: int = 40,
+) -> RecursiveCharacterTextSplitter:
     return RecursiveCharacterTextSplitter.from_tiktoken_encoder(
         encoding_name="cl100k_base",
-        chunk_size=300,
-        chunk_overlap=40,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
         keep_separator=True,
+    )
+
+
+def _section_header(
+    *,
+    title: str,
+    heading: str | None,
+) -> str:
+    """Build a canonical Markdown heading context independent of the splitter."""
+
+    return (
+        f"# {title}\n## {heading}\n\n"
+        if heading
+        else f"# {title}\n\n"
     )
 
 
@@ -104,10 +122,8 @@ def load_corpus(
             ("#", "h1"),
             ("##", "h2"),
         ],
-        strip_headers=False,
+        strip_headers=True,
     )
-
-    recursive_splitter = create_child_splitter()
 
     encoding = get_encoding("cl100k_base")
     children: list[Document] = []
@@ -176,13 +192,21 @@ def load_corpus(
         sections = markdown_splitter.split_text(raw_text)
 
         for section_index, section in enumerate(sections):
+            if not section.page_content.strip():
+                continue
+
+            header = _section_header(
+                title=base_metadata["title"],
+                heading=section.metadata.get("h2"),
+            )
+            body = section.page_content.strip()
+            section_content = f"{header}{body}"
+
+            section.page_content = section_content
             parent_id = _parent_id(
                 document_revision_id=document_revision_id,
                 section_index=section_index,
             )
-            section_content = section.page_content.strip()
-            if not section_content:
-                continue
 
             section.metadata = {
                 **base_metadata,
@@ -202,13 +226,30 @@ def load_corpus(
                 )
             )
 
-            for part_index, part in enumerate(
-                recursive_splitter.split_documents([section])
-            ):
-                content = part.page_content.strip()
+            header_tokens = len(
+                encoding.encode(
+                    header,
+                    disallowed_special=(),
+                )
+            )
+            available_tokens = 300 - header_tokens
+            if available_tokens <= 0:
+                raise IngestionError(
+                    f"{doc_id} 的标题上下文超过 Token 预算"
+                )
 
-                if not content:
+            splitter = create_child_splitter(
+                chunk_size=available_tokens,
+                chunk_overlap=min(40, available_tokens // 4),
+            )
+
+            for part_index, part in enumerate(
+                splitter.split_text(body)
+            ):
+                part_content = part.strip()
+                if not part_content:
                     continue
+                content = f"{header}{part_content}"
 
                 token_count = len(
                     encoding.encode(
@@ -224,7 +265,7 @@ def load_corpus(
                 )
 
                 metadata = {
-                    **part.metadata,
+                    **section.metadata,
                     "document_kind": "child",
                     "parent_id": parent_id,
                     "section_index": section_index,

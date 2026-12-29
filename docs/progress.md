@@ -66,7 +66,7 @@ Catalog
 | 已完成 | Ragas 与 RAG 评估 | 实现四项指标、标准 Dataset/Experiment 流程，并完成双评委敏感性实验 |
 | 已完成 | Advanced Retrieval 总结 | 汇总 Dense、BM25、Hybrid、RRF、Reranker、Parent-Child、Query Rewrite 的边界、实验结论与面试讲解 |
 | 已完成 | LangChain 原生 RAG 与 LangSmith | 在独立项目 `apps/langx_app/` 使用官方组件完成索引、Retriever、LCEL 与 Tracing |
-| 进行中 | LangGraph | `apps/langx_app` 已实现 Hybrid Child / 官方 ParentDocumentRetriever 双模式、证据反馈 Rewrite、结构化引用快照、Checkpoint 与人工审核 |
+| 进行中 | LangGraph | `apps/langx_app` 已完成双检索模式、引用快照、Checkpoint、人工审核、Studio、Ragas 报告导出与缺失指标回填；下一步做入库文本规范化与双模式稳定对照 |
 | 待学习 | LlamaIndex 对照实现 | 使用同一批资料实现独立最小版本，对比 Node、Index 和 Query Engine |
 | 待学习 | 增量索引与可观测性 | 用内容哈希更新文档，并记录 Trace、延迟和成本 |
 

@@ -29,6 +29,7 @@ def make_settings() -> LangxRagSettings:
         embedding_model="test-embedding",
         siliconflow_chat_model="test-chat",
         default_top_k=5,
+        retrieval_mode="hybrid_child",
     )
 
 
