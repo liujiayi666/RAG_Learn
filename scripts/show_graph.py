@@ -7,7 +7,7 @@ from typing import Literal
 from langgraph.checkpoint.memory import InMemorySaver
 
 from src.config import LangxRagSettings
-from src.graph import create_rag_graph
+from src.workflow.graph import create_rag_graph
 
 GraphFormat = Literal["png", "ascii", "mermaid"]
 

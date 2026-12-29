@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from src.evaluation_cases import load_cases, parse_contexts
+from src.evaluation.cases import load_cases, parse_contexts
 
 
 def make_context_text() -> str:

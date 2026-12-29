@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.config import LangxRagSettings
-from src.graph import create_rag_graph
+from src.workflow.graph import create_rag_graph
 
 
 settings = LangxRagSettings()

@@ -6,7 +6,7 @@ from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 
 from src.config import LangxRagSettings
-from src.evidence import (
+from src.workflow.evidence import (
     EvidenceDecision,
     create_evidence_grader,
 )

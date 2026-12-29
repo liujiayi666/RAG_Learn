@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from src.config import LangxRagSettings
-from src.evaluation_cases import EvaluationCase
+from src.evaluation.cases import EvaluationCase
 
 try:
     from ragas import Dataset

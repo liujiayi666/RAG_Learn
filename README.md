@@ -4,23 +4,22 @@ This repository keeps the LangChain and LangGraph implementation. The earlier
 handwritten RAG line is archived under the Git tag
 `archive/handwritten-rag-20261229`.
 
+- [LangGraph incremental indexing](docs/incremental-indexing.md)
+
 ## Two entrypoints
 
 ```text
 src/
-├── chain.py            # LangChain LCEL: dense retrieve -> generate
-├── graph.py            # LangGraph state, routing, edges, compile
-├── nodes.py            # retrieve/grade/rewrite/generate/review implementations
-├── references.py       # citation parsing, validation, metadata references
-├── parent_store.py     # parent_id -> complete Section lookup
-├── evidence.py         # structured Pydantic evidence decision
-├── retrieval.py        # official dense + BM25 + EnsembleRetriever
-├── checkpointing.py    # SQLite checkpoint connection lifecycle
-├── studio.py            # graph export for LangSmith Studio
-├── prompting.py        # shared answer prompt and evidence formatting
-├── evaluation_cases.py # Ragas-compatible report parsing
-├── ragas_evaluator.py  # four-metric Ragas judge with retries
-└── cli.py              # selects --mode chain or --mode graph
+├── document/     # 本地扫描、Hash、Registry、变化检测
+├── ingestion/    # 文档加载、纯文本 PDF 提取、切分
+├── indexing/     # Qdrant Collection 操作、增量同步、Manifest
+├── retrieval/    # Dense、BM25、Hybrid、ParentStore
+├── workflow/     # LCEL、LangGraph、节点、证据判断、引用、Checkpoint
+├── evaluation/   # Graph 评估、Ragas 报告与评委
+├── models/       # Chat/Embedding 模型工厂
+├── config.py     # 应用配置
+├── ids.py        # 稳定 Point ID
+└── cli.py        # chain/graph 命令行入口
 ```
 
 The LCEL chain is kept as a simple fixed pipeline. The LangGraph entrypoint uses
@@ -167,9 +166,27 @@ Configuration is read from the repository root `.env`.
 Local storage:
 
 ```text
-.qdrant/data                  # vector collection
+data/qdrant                   # vector collection
+data/registry/documents.json  # indexed local document registry
+data/manifests/index_manifest.json # active index build
 .langgraph/checkpoints.sqlite # graph checkpoints
 ```
+
+### Short commands
+
+Common development commands are defined in `pyproject.toml` with `taskipy`:
+
+```bash
+uv run task studio           # start LangSmith Studio
+uv run task studio-headless  # start Studio without opening a browser
+uv run task ingest           # detect changes and sync the fixed Collection
+uv run task rebuild          # full rebuild
+uv run task evaluate-dry-run # validate the 20-case evaluation dataset
+uv run task test             # run the complete test suite
+uv run task check            # compile Python sources and tests
+```
+
+Use `uv run task --list` to inspect available commands.
 
 Qdrant collection schema is now:
 
@@ -186,14 +203,22 @@ time.
 
 ## Build the local index
 
-Only run when the source corpus, splitter, embedding model, or collection needs
-to be rebuilt:
+Detect local document changes and incrementally update the vector index:
 
 ```bash
-uv run python -m src.build_index
+uv run python scripts/ingest.py
 ```
 
-This command calls the configured embedding API.
+Force a full rebuild without reusing previous vectors:
+
+```bash
+uv run python scripts/rebuild.py
+```
+
+See [local document change detection and incremental indexing](docs/incremental-indexing.md).
+
+PDF files use `pypdf` to extract their native text layer. Scanned or image-only
+PDFs are intentionally unsupported in this learning version.
 
 ## Run
 
@@ -343,9 +368,14 @@ and edge labels to the Mermaid rendering service.
 
 ## Test in LangSmith Studio
 
-The repository includes `langgraph.json` and exports the full graph as
-`langx_rag`, including the optional human-review node. Start the local Agent
-Server from the repository root:
+The repository includes `langgraph.json` and exports two graphs:
+
+- `langx_rag`: real Qdrant retrieval, model grading/generation, and optional
+  human review.
+- `langx_rag_test`: deterministic local smoke graph with fixed evidence and
+  answer. It does not require Qdrant, Embedding, Chat API, or LangSmith.
+
+Start the local Agent Server from the repository root:
 
 ```bash
 uv run langgraph dev
@@ -358,7 +388,8 @@ normally:
 https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024
 ```
 
-Choose graph `langx_rag` and send an input State:
+Choose graph `langx_rag` for real data or `langx_rag_test` for UI/workflow
+testing, then send an input State:
 
 ```json
 {
@@ -368,8 +399,16 @@ Choose graph `langx_rag` and send an input State:
 }
 ```
 
-Studio manages persistence for graphs it runs, so `studio.py` deliberately does
-not pass a custom `SqliteSaver`; the server also rejects custom checkpointers.
-Constructing the Studio graph opens the local Qdrant collection and may perform
-one embedding request to validate collection metadata. No chat model is called
-until the graph is executed.
+Both Studio graphs enter `review_answer`, so they pause for human approval.
+Resume from Studio with a boolean payload:
+
+```json
+{
+  "approved": true
+}
+```
+
+Studio manages persistence, so the graph factories do not attach a custom
+`SqliteSaver`; the server rejects custom checkpointers. Constructing
+`langx_rag` opens the local Qdrant collection. `langx_rag_test` constructs no
+external clients and always returns `Studio 测试回答 [1]。` after approval.

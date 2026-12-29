@@ -2,7 +2,8 @@
   "python_version": "3.12",
   "dependencies": ["."],
   "graphs": {
-    "langx_rag": "./src/studio.py:graph"
+    "langx_rag": "./src/workflow/studio.py:graph",
+    "langx_rag_test": "./src/workflow/studio_test.py:graph"
   },
   "env": "./.env"
 }

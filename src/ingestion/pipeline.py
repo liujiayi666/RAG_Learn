@@ -15,6 +15,7 @@ from tiktoken import get_encoding
 
 from src.config import LangxRagSettings
 from src.ids import point_id_for_chunk
+from src.ingestion.pdf import PdfLoadError, load_pdf_text
 
 
 class IngestionError(RuntimeError):
@@ -103,6 +104,8 @@ def load_corpus(
     settings: LangxRagSettings,
     *,
     repository_root: Path | None = None,
+    doc_ids: set[str] | None = None,
+    skip_missing: bool = False,
 ) -> LoadedCorpus:
     repository_root = repository_root or settings.repository_root
     catalog_path = repository_root / "catalog" / "catalog.yaml"
@@ -129,7 +132,13 @@ def load_corpus(
     children: list[Document] = []
     parents: list[Document] = []
 
-    for doc_id, entry in entries.items():
+    selected_entries = [
+        (doc_id, entry)
+        for doc_id, entry in entries.items()
+        if doc_ids is None or doc_id in doc_ids
+    ]
+
+    for doc_id, entry in selected_entries:
         if not isinstance(entry, dict):
             raise IngestionError(f"{doc_id} 必须是对象")
 
@@ -139,9 +148,9 @@ def load_corpus(
             doc_id=doc_id,
         )
 
-        if media_type != "text/markdown":
+        if media_type not in {"text/markdown", "application/pdf"}:
             raise IngestionError(
-                f"{doc_id} 当前只支持 Markdown，实际为 {media_type}"
+                f"{doc_id} 不支持媒体类型：{media_type}"
             )
 
         content_uri = _required_text(
@@ -150,7 +159,17 @@ def load_corpus(
             doc_id=doc_id,
         )
         source_path = repository_root / content_uri
-        raw_text = source_path.read_text(encoding="utf-8").strip()
+        if not source_path.is_file():
+            if skip_missing:
+                continue
+            raise IngestionError(f"{doc_id} 的资料文件不存在：{content_uri}")
+        if media_type == "application/pdf":
+            try:
+                raw_text = load_pdf_text(source_path).strip()
+            except PdfLoadError as error:
+                raise IngestionError(str(error)) from error
+        else:
+            raw_text = source_path.read_text(encoding="utf-8").strip()
 
         if not raw_text:
             raise IngestionError(f"{doc_id} 正文为空")
@@ -292,10 +311,14 @@ def load_documents(
     settings: LangxRagSettings,
     *,
     repository_root: Path | None = None,
+    doc_ids: set[str] | None = None,
+    skip_missing: bool = False,
 ) -> list[Document]:
     return list(
         load_corpus(
             settings,
             repository_root=repository_root,
+            doc_ids=doc_ids,
+            skip_missing=skip_missing,
         ).children
     )
