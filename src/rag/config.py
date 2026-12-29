@@ -47,6 +47,15 @@ class RagSettings(BaseSettings):
     ragas_strictness: int = Field(default=3, ge=1)
     ragas_judge_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     ragas_max_concurrency: int = Field(default=3, ge=1)
+    ragas_request_timeout_seconds: float = Field(default=60.0, gt=0)
+    ragas_max_retries: int = Field(default=1, ge=0, le=5)
+    ragas_retry_max_concurrency: int = Field(default=1, ge=1)
+    ragas_retry_request_timeout_seconds: float = Field(
+        default=120.0,
+        gt=0,
+    )
+    ragas_retry_max_retries: int = Field(default=3, ge=0, le=5)
+
     @property
     def qdrant_path(self) -> Path:
         return self.project_root / ".qdrant" / "data"

@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 
 from langx_app.config import LangxRagSettings
-from langx_app.ingestion import IngestionError, load_documents
+from langx_app.ingestion import (
+    IngestionError,
+    load_corpus,
+    load_documents,
+)
 
 
 def make_settings() -> LangxRagSettings:
@@ -53,14 +57,11 @@ class IngestionTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            any(
-                doc.page_content.startswith(f"# {doc.metadata['h1']}")
-                for doc in forbidden_history_chunks
-            )
-        )
-        self.assertTrue(
-            any(
-                doc.page_content.startswith(f"## {doc.metadata['h2']}")
+            all(
+                doc.page_content.startswith(
+                    f"# {doc.metadata['h1']}\n"
+                    f"## {doc.metadata['h2']}\n\n"
+                )
                 for doc in forbidden_history_chunks
             )
         )
@@ -76,6 +77,86 @@ class IngestionTests(unittest.TestCase):
         self.assertEqual(
             [doc.metadata["chunk_id"] for doc in first],
             [doc.metadata["chunk_id"] for doc in second],
+        )
+
+    def test_parent_sections_keep_original_content_and_link_all_children(
+        self,
+    ) -> None:
+        corpus = load_corpus(make_settings())
+
+        self.assertTrue(corpus.parents)
+        self.assertTrue(
+            all(
+                parent.page_content.strip()
+                and parent.metadata["parent_id"]
+                and parent.metadata["document_revision_id"]
+                for parent in corpus.parents
+            )
+        )
+        self.assertTrue(
+            all(
+                child.metadata["parent_id"]
+                and child.metadata["document_revision_id"]
+                for child in corpus.children
+            )
+        )
+
+        long_section_children = [
+            child
+            for child in corpus.children
+            if child.metadata["doc_id"] == "forbidden-city-history"
+            and child.metadata["section_index"] == 1
+        ]
+        self.assertEqual(len(long_section_children), 2)
+        self.assertEqual(
+            {child.metadata["parent_id"] for child in long_section_children},
+            {long_section_children[0].metadata["parent_id"]},
+        )
+        parent_id = long_section_children[0].metadata["parent_id"]
+        parent = next(
+            item
+            for item in corpus.parents
+            if item.metadata["parent_id"] == parent_id
+        )
+        self.assertIn("紫禁城", parent.page_content)
+        self.assertIn("186 万件", parent.page_content)
+        self.assertEqual(parent.page_content.count("紫禁城于明永乐"), 1)
+        self.assertEqual(parent.page_content.count("186 万件"), 1)
+
+    def test_matches_legacy_canonical_heading_layout(self) -> None:
+        corpus = load_corpus(make_settings())
+
+        parent = next(
+            item
+            for item in corpus.parents
+            if item.metadata["doc_id"] == "forbidden-city-history"
+            and item.metadata["h2"] == "故宫与故宫博物院"
+        )
+
+        self.assertTrue(
+            parent.page_content.startswith(
+                "# 故宫概况与历史沿革\n"
+                "## 故宫与故宫博物院\n\n"
+                "故宫博物院以"
+            )
+        )
+        self.assertIn("1925 年 10 月 10 日", parent.page_content)
+        self.assertIn("。  \n“故宫”", parent.page_content)
+
+        section_children = [
+            child
+            for child in corpus.children
+            if child.metadata["parent_id"] == parent.metadata["parent_id"]
+        ]
+        self.assertTrue(section_children)
+        self.assertTrue(
+            all(
+                child.page_content.startswith(
+                    "# 故宫概况与历史沿革\n"
+                    "## 故宫与故宫博物院\n\n"
+                )
+                for child in section_children
+            )
         )
 
     def test_rejects_unsupported_media_type(self) -> None:

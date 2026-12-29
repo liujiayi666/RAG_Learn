@@ -58,6 +58,11 @@ reference           = expected_answer
 | `strictness` | `3` |
 | 评委温度 | `0.0` |
 | 最大并发 | `3` |
+| 单次请求超时 | `60s` |
+| 最大重试 | `1` |
+| 缺失指标回退并发 | `1` |
+| 缺失指标回退超时 | `120s` |
+| 缺失指标回退重试 | `3` |
 
 评委 LLM 可以通过 `RAGAS_JUDGE_MODEL` 独立覆盖。初始设置与被测生成模型相同，
 便于先验证接口；它存在自我偏好风险，因此另做了一次独立评委敏感性实验。
@@ -109,6 +114,36 @@ ContextRecall
 .qdrant/evaluations/ragas_<run_id>_<时间>.json
 ```
 
+## 超时重试与断点回填
+
+首次评估仍按 `RAGAS_MAX_CONCURRENCY` 并发执行。若某个指标的 `value` 为
+`null` 或非有限数，脚本会按“缺失指标组合”分组，使用回退配置串行重跑：
+
+```text
+RAGAS_RETRY_MAX_CONCURRENCY=1
+RAGAS_RETRY_REQUEST_TIMEOUT_SECONDS=120
+RAGAS_RETRY_MAX_RETRIES=3
+```
+
+合并规则固定为：
+
+- 只补 `value == null` 或无效数值的指标；
+- 已有的有效分数绝不覆盖；
+- 重试仍失败时保留错误信息，不把缺失值当作 `0`；
+- 重新计算 `summary` 的 `valid_count`、`missing_count` 与 `mean`；
+- 报告使用 `schema_version: 2`，并记录 `retry` 配置、尝试题号、补齐与剩余缺失项。
+
+已有 `ragas_*.json` 可以直接回填，无需重跑正常题目。先检查：
+
+```bash
+.venv/bin/python scripts/evaluate_ragas.py \
+  --resume .qdrant/evaluations/ragas_<run_id>_<时间>.json \
+  --dry-run
+```
+
+确认后去掉 `--dry-run`。脚本会以低并发只调用缺失指标，原子更新原报告，并在
+`resume_history` 记录本次补齐明细。若没有任何指标成功补齐，原文件保持不变。
+
 ## 完整 15 题结果
 
 原始回答来自同一份 `rag_20261223T020848Z-c92ba183.json`，15 条样本全部有效。
@@ -146,3 +181,24 @@ LLM 评委之间的差异来自陈述拆分、支持性判断口径、结构化�
 6. 关键结论使用多评委或多次运行，并记录一致项与分歧项。
 
 原始报告与 Ragas CSV 位于本地忽略目录，不纳入版本控制。
+
+## Langx 双检索模式对照
+
+`apps/langx_app/scripts/evaluate_graph.py` 对 `hybrid_child` 和
+`parent_document` 使用同一份 `tests/question_bank.yaml`，生成与
+`scripts/evaluate_ragas.py` 兼容的报告：
+
+```bash
+cd apps/langx_app
+uv run --frozen python scripts/evaluate_graph.py --dry-run
+uv run --env-file ../../.env \
+  python scripts/evaluate_graph.py --retrieval-mode both
+```
+
+报告写入 `apps/langx_app/.qdrant/evaluations/`。其中 `context_text` 必须来自
+本轮模型实际看到的 `documents`：`hybrid_child` 是 Child Chunk，
+`parent_document` 是展开后的 Parent Section，不能用 Citation 展示字段替代。
+
+主项目 Ragas 脚本先执行 `--dry-run` 检查报告，再分别评估两份报告；两模式必须
+使用同一个评委模型、Embedding、strictness 与温度。Ragas 只评 `q01`—`q15`，
+`q16`—`q20` 的拒答与 Citation 正确性单独评审。
