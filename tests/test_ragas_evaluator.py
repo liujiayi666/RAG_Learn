@@ -7,11 +7,11 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from rag.config import RagSettings
-from rag.evaluation.cases import EvaluationCase
+from src.config import LangxRagSettings
+from src.evaluation_cases import EvaluationCase
 
 try:
-    from rag.evaluation.ragas_evaluator import RagasEvaluator
+    from src.ragas_evaluator import RagasEvaluator
 except ModuleNotFoundError:
     RagasEvaluator = None  # type: ignore[assignment,misc]
 
@@ -95,13 +95,13 @@ def make_evaluator(
     "需要安装 evaluation extra：uv sync --extra evaluation",
 )
 class RagasEvaluatorTests(unittest.TestCase):
-    @patch("rag.evaluation.ragas_evaluator.ContextRecall")
-    @patch("rag.evaluation.ragas_evaluator.ContextPrecisionWithReference")
-    @patch("rag.evaluation.ragas_evaluator.AnswerRelevancy")
-    @patch("rag.evaluation.ragas_evaluator.Faithfulness")
-    @patch("rag.evaluation.ragas_evaluator.OpenAIEmbeddings")
-    @patch("rag.evaluation.ragas_evaluator.llm_factory")
-    @patch("rag.evaluation.ragas_evaluator.AsyncOpenAI")
+    @patch("src.ragas_evaluator.ContextRecall")
+    @patch("src.ragas_evaluator.ContextPrecisionWithReference")
+    @patch("src.ragas_evaluator.AnswerRelevancy")
+    @patch("src.ragas_evaluator.Faithfulness")
+    @patch("src.ragas_evaluator.OpenAIEmbeddings")
+    @patch("src.ragas_evaluator.llm_factory")
+    @patch("src.ragas_evaluator.AsyncOpenAI")
     def test_owned_client_uses_bounded_timeout_and_retries(
         self,
         async_openai,
@@ -112,7 +112,7 @@ class RagasEvaluatorTests(unittest.TestCase):
         context_precision,
         context_recall,
     ) -> None:
-        settings = RagSettings(
+        settings = LangxRagSettings(
             _env_file=None,
             siliconflow_api_key="test-key",
             siliconflow_base_url="https://example.test/v1",

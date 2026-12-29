@@ -1,29 +1,29 @@
 [project]
-name = "beijing-attractions-rag"
+name = "beijing-attractions-langx-rag"
 version = "0.1.0"
-description = "Add your description here"
+description = "LangChain and LangGraph reference implementation for the Beijing attractions RAG project"
 readme = "README.md"
-authors = [
-    { name = "Jiayi", email = "67834396+liujiayi666@users.noreply.github.com." }
-]
 requires-python = ">=3.12"
 dependencies = [
-    "httpx>=0.29.0",
-    "jieba>=0.42.1",
-    "langchain>=1.7.0",
-    "langchain-community>=0.4.2",
-    "langchain-openai>=1.8.10",
-    "langchain-text-splitters>=1.2.0",
-    "pydantic-settings>=2.16.4",
-    "python-dotenv>=1.2.4",
-    "pyyaml>=6.0.5",
-    "qdrant-client>=1.20.1",
-    "rank-bm25>=0.2.2",
-    "tiktoken>=0.14.0",
+    "jieba>=0.42.1,<0.43.0",
+    "langchain-classic>=1.1.0,<2.0.0",
+    "langchain-community>=0.4.2,<0.5.0",
+    "langchain-core>=1.9.5,<2.0.0",
+    "langchain-openai>=1.8.10,<2.0.0",
+    "langchain-qdrant==1.2.0",
+    "langchain-text-splitters>=1.2.0,<2.0.0",
+    "langgraph>=1.0.0,<2.0.0",
+    "langgraph-checkpoint-sqlite>=3.2.0,<4.0.0",
+    "pydantic-settings>=2.16.4,<3.0.0",
+    "python-dotenv>=1.2.4,<2.0.0",
+    "pyyaml>=6.0.5,<7.0.0",
+    "qdrant-client>=1.15.1,<1.16.0",
+    "rank-bm25>=0.2.2,<0.3.0",
+    "tiktoken>=0.14.0,<1.0.0",
 ]
 
 [project.scripts]
-beijing-attractions-rag = "rag.cli:main"
+langx-app = "src.cli:main"
 
 [project.optional-dependencies]
 evaluation = [
@@ -31,8 +31,14 @@ evaluation = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14.0"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.27.0,<2.0.0"]
+build-backend = "hatchling.build"
 
-[tool.uv.build-backend]
-module-name = "rag"
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
+
+[dependency-groups]
+dev = [
+    "cryptography>=46.0.3,<47.0.0",
+    "langgraph-cli[inmem]>=0.4.0,<1.0.0",
+]

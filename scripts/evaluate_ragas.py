@@ -13,9 +13,9 @@ from typing import Any
 
 from ragas import Dataset, experiment
 
-from rag.config import RagSettings
-from rag.evaluation.cases import EvaluationCase, load_cases
-from rag.evaluation.ragas_evaluator import RagasEvaluator
+from src.config import LangxRagSettings
+from src.evaluation_cases import EvaluationCase, load_cases
+from src.ragas_evaluator import RagasEvaluator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EVALUATION_DIR = PROJECT_ROOT / ".qdrant" / "evaluations"
@@ -253,7 +253,9 @@ async def execute_experiment(
     )
 
 
-def build_retry_settings(settings: RagSettings) -> RagSettings:
+def build_retry_settings(
+    settings: LangxRagSettings,
+) -> LangxRagSettings:
     return settings.model_copy(
         update={
             "ragas_max_concurrency": (
@@ -270,7 +272,7 @@ def build_retry_settings(settings: RagSettings) -> RagSettings:
 async def retry_missing_metrics(
     rows: Sequence[Mapping[str, Any]],
     *,
-    settings: RagSettings,
+    settings: LangxRagSettings,
     timestamp: str,
     experiment_prefix: str,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
@@ -476,7 +478,7 @@ async def resume_existing_report(
         print("没有需要补跑的缺失指标")
         return 0
 
-    settings = RagSettings()
+    settings = LangxRagSettings()
     retry_settings = build_retry_settings(settings)
     started_at = datetime.now(UTC)
     timestamp = started_at.strftime("%Y%m%dT%H%M%SZ")
@@ -587,7 +589,7 @@ async def run(args: argparse.Namespace) -> int:
         print("dry_run: true (no judge calls)")
         return 0
 
-    settings = RagSettings()
+    settings = LangxRagSettings()
     started_at = datetime.now(UTC)
     timestamp = started_at.strftime("%Y%m%dT%H%M%SZ")
     source_run_id = str(source_report.get("run_id", "unknown"))
