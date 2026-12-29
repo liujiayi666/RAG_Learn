@@ -15,6 +15,7 @@ from tiktoken import get_encoding
 
 from src.config import LangxRagSettings
 from src.ids import point_id_for_chunk
+from src.ingestion.pdf import PdfLoadError, load_pdf_text
 
 
 class IngestionError(RuntimeError):
@@ -147,9 +148,9 @@ def load_corpus(
             doc_id=doc_id,
         )
 
-        if media_type != "text/markdown":
+        if media_type not in {"text/markdown", "application/pdf"}:
             raise IngestionError(
-                f"{doc_id} 当前只支持 Markdown，实际为 {media_type}"
+                f"{doc_id} 不支持媒体类型：{media_type}"
             )
 
         content_uri = _required_text(
@@ -162,7 +163,13 @@ def load_corpus(
             if skip_missing:
                 continue
             raise IngestionError(f"{doc_id} 的资料文件不存在：{content_uri}")
-        raw_text = source_path.read_text(encoding="utf-8").strip()
+        if media_type == "application/pdf":
+            try:
+                raw_text = load_pdf_text(source_path).strip()
+            except PdfLoadError as error:
+                raise IngestionError(str(error)) from error
+        else:
+            raw_text = source_path.read_text(encoding="utf-8").strip()
 
         if not raw_text:
             raise IngestionError(f"{doc_id} 正文为空")

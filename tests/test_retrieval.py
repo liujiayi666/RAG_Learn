@@ -7,7 +7,7 @@ from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
 
 from src.config import LangxRagSettings
-from src.parent_store import ParentStore
+from src.retrieval.parent_store import ParentStore
 from src.retrieval import (
     create_bm25_retriever,
     create_hybrid_child_retriever,
@@ -42,9 +42,9 @@ class RetrievalTests(unittest.TestCase):
         self.assertTrue(tokens)
         self.assertEqual("".join(tokens), "天坛占地273公顷")
 
-    @patch("src.retrieval.EnsembleRetriever")
-    @patch("src.retrieval.BM25Retriever")
-    @patch("src.retrieval.load_documents")
+    @patch("src.retrieval.pipeline.EnsembleRetriever")
+    @patch("src.retrieval.pipeline.BM25Retriever")
+    @patch("src.retrieval.pipeline.load_documents")
     def test_hybrid_retriever_uses_official_ensemble_and_deduplicates_by_chunk_id(
         self,
         load_documents,
@@ -93,9 +93,9 @@ class RetrievalTests(unittest.TestCase):
         )
         self.assertEqual(result, fused[:2])
 
-    @patch("src.retrieval.EnsembleRetriever")
-    @patch("src.retrieval.BM25Retriever")
-    @patch("src.retrieval.load_documents")
+    @patch("src.retrieval.pipeline.EnsembleRetriever")
+    @patch("src.retrieval.pipeline.BM25Retriever")
+    @patch("src.retrieval.pipeline.load_documents")
     def test_hybrid_retriever_uses_configured_weights(
         self,
         load_documents,
@@ -127,9 +127,9 @@ class RetrievalTests(unittest.TestCase):
             [0.4, 0.6],
         )
 
-    @patch("src.retrieval.EnsembleRetriever")
-    @patch("src.retrieval.BM25Retriever")
-    @patch("src.retrieval.ParentDocumentRetriever")
+    @patch("src.retrieval.pipeline.EnsembleRetriever")
+    @patch("src.retrieval.pipeline.BM25Retriever")
+    @patch("src.retrieval.pipeline.ParentDocumentRetriever")
     def test_parent_document_retriever_uses_official_parent_expansion_and_parent_bm25(
         self,
         parent_retriever_class,

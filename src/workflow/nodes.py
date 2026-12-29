@@ -9,13 +9,13 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.config import RetrievalMode
-from src.evidence import EvidenceGrader
-from src.parent_store import ParentStore
-from src.prompting import format_documents
-from src.references import build_citation_result
+from src.workflow.evidence import EvidenceGrader
+from src.retrieval.parent_store import ParentStore
+from src.workflow.prompting import format_documents
+from src.workflow.references import build_citation_result
 
 if TYPE_CHECKING:
-    from src.graph import RagGraphState
+    from src.workflow.graph import RagGraphState
 
 
 REFUSAL_ANSWER = "当前资料不足，无法回答。"

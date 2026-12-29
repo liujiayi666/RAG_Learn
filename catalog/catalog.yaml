@@ -8,6 +8,7 @@ taxonomy:
     forbidden_city: 故宫
     temple_of_heaven: 天坛
     summer_palace: 颐和园
+    beijing: 北京
   categories:
     history: 历史沿革
     highlights: 主要建筑或景点
@@ -88,6 +89,15 @@ documents:
     category: visiting
     last_verified_at: 2026-12-18
     review_after: 2027-03-31
+
+  beijing-museum-introduction:
+    title: 北京博物馆简介合集
+    content_uri: knowledge_base/travel_guides/beijing_museum.pdf
+    media_type: application/pdf
+    source: local://knowledge_base/travel_guides/beijing_museum.pdf
+    attraction: beijing
+    category: culture
+    last_verified_at: 2026-12-29
 
   summer-palace-history:
     title: 颐和园概况与历史沿革

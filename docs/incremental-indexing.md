@@ -8,6 +8,7 @@
 
 ```text
 knowledge_base/                 # 本地原始文件
+├── travel_guides/beijing_museum.pdf
 catalog/catalog.yaml            # 文档号、路径、标题、来源等业务 Metadata
 data/
 ├── qdrant/                     # 固定 Collection 的本地数据
@@ -42,7 +43,21 @@ Registry 使用三组信息判断变化：
 `mtime_ns` 只用于诊断，不参与变化判定。`knowledge_base/` 中未写入 Catalog
 的文件会进入 `unregistered` 提示，不会绕过 Metadata 校验入库。
 
-## 3. 固定 Collection 内的增量操作
+## 3. 纯文本 PDF
+
+当前只支持带原生文字层的 PDF：
+
+```text
+PdfReader
+→ 逐页 extract_text()
+→ 合并全部页面文本
+→ 交给统一的 Token 切分流程
+```
+
+扫描版或纯图片 PDF 没有可复制文字层时会明确报错，不做 OCR。当前学习资料为
+两页纯文本《北京博物馆简介合集》，完整原 PDF 保留在 `knowledge_base/`。
+
+## 4. 固定 Collection 内的增量操作
 
 入口：
 
@@ -86,14 +101,14 @@ uv run python scripts/ingest.py
 完成，失败时不会写入新数据；数据库操作失败时 Registry 不更新，下次扫描会
 再次识别同一批变化。
 
-## 4. 核心代码
+## 5. 核心代码
 
 - `apply_index_changes()`：Chunk 向量复用、Embedding、Upsert、Delete 和数量校验。
 - `sync_local_documents()`：扫描、识别受影响文档、调用数据库更新、发布 Manifest 和 Registry。
 - `rebuild_collection_data()`：全量重建时忽略旧向量并重写固定 Collection。
 - `publish_index_manifest()`：记录本次复用、编码、写入和删除数量。
 
-## 5. 全量重建
+## 6. 全量重建
 
 ```bash
 uv run python scripts/rebuild.py
@@ -102,7 +117,7 @@ uv run python scripts/rebuild.py
 全量重建仍使用 `langchain_attractions_v4`，但忽略旧向量，所有当前 Chunk 都
 重新调用 Embedding。适用于更换 Embedding 模型、怀疑向量损坏或需要干净基线。
 
-## 6. 真实验证
+## 7. 真实验证
 
 当前 Registry 登记了 12 份文档。迁移到固定 Collection 时，从上一版本读取
 了 48 个向量并复制到 `langchain_attractions_v4`：
@@ -122,5 +137,24 @@ status: unchanged
 unchanged: 12
 ```
 
-隔离测试另外覆盖新增、修改、删除、Metadata 变化、未登记文件、失败回滚和
-全量重建。测试中的 Qdrant 操作始终针对同一个 Collection 校验 Point 数量。
+新增两页纯文本 PDF、替换旧 PDF 后：
+
+```text
+status: updated
+added: beijing-museum-introduction
+deleted: beijing-accessible-culture-guide
+reused_chunks: 0
+embedded_chunks: 8
+upserted_points: 8
+deleted_points: 25
+```
+
+固定 Collection 最终为 56 个 Point，其中新 PDF 占 8 个。再次执行：
+
+```text
+status: unchanged
+unchanged: 13
+```
+
+隔离测试另外覆盖修改、删除、Metadata 变化、未登记文件、失败回滚和全量重建。
+测试中的 Qdrant 操作始终针对同一个 Collection 校验 Point 数量。

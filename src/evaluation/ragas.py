@@ -15,7 +15,7 @@ from ragas.metrics.collections import (
 )
 
 from src.config import LangxRagSettings
-from src.evaluation_cases import EvaluationCase
+from src.evaluation.cases import EvaluationCase
 
 METRIC_NAMES = (
     "faithfulness",

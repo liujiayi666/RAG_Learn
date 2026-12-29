@@ -14,8 +14,8 @@ from src.document.registry import (
     save_registry,
 )
 from src.document.scanner import ScanResult, scan_local_documents
-from src.embeddings import create_embeddings
-from src.indexing import (
+from src.models.embeddings import create_embeddings
+from src.indexing.store import (
     COLLECTION_NAME,
     EmbeddingModel,
     IndexApplyStats,
@@ -25,7 +25,7 @@ from src.indexing import (
     publish_index_manifest,
     rebuild_collection_data,
 )
-from src.ingestion import load_documents
+from src.ingestion.pipeline import load_documents
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=3.2.0,<4.0.0",
     "pydantic-settings>=2.16.4,<3.0.0",
     "python-dotenv>=1.2.4,<2.0.0",
+    "pypdf>=5.0.0,<7.0.0",
     "pyyaml>=6.0.5,<7.0.0",
     "qdrant-client>=1.15.1,<1.16.0",
     "rank-bm25>=0.2.2,<0.3.0",
@@ -41,4 +42,14 @@ packages = ["src"]
 dev = [
     "cryptography>=46.0.3,<47.0.0",
     "langgraph-cli[inmem]>=0.4.0,<1.0.0",
+    "taskipy>=1.14.1",
 ]
+
+[tool.taskipy.tasks]
+studio = { cmd = "langgraph dev", help = "启动 LangSmith Studio" }
+studio-headless = { cmd = "langgraph dev --no-browser", help = "启动 Studio 但不自动打开浏览器" }
+ingest = { cmd = "python scripts/ingest.py", help = "扫描本地文档并增量更新索引" }
+rebuild = { cmd = "python scripts/rebuild.py", help = "全量重建固定 Collection" }
+evaluate-dry-run = { cmd = "python scripts/evaluate_graph.py --dry-run", help = "检查 Graph 评估数据集" }
+test = { cmd = "uv run --extra evaluation python -m unittest discover -s tests -v", help = "运行全部测试" }
+check = { cmd = "python -m compileall -q src scripts tests", help = "检查 Python 语法" }

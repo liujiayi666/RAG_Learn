@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from langchain_core.documents import Document
 
-from src.parent_store import ParentStore
+from src.retrieval.parent_store import ParentStore
 
 _CITATION_PATTERN = re.compile(r"\[(\d+)\]")
 

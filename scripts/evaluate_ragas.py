@@ -14,8 +14,8 @@ from typing import Any
 from ragas import Dataset, experiment
 
 from src.config import LangxRagSettings
-from src.evaluation_cases import EvaluationCase, load_cases
-from src.ragas_evaluator import RagasEvaluator
+from src.evaluation.cases import EvaluationCase, load_cases
+from src.evaluation.ragas import RagasEvaluator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EVALUATION_DIR = PROJECT_ROOT / ".qdrant" / "evaluations"

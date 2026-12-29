@@ -10,6 +10,9 @@ from src.ingestion import (
     load_corpus,
     load_documents,
 )
+from src.ingestion.pdf import PdfLoadError, load_pdf_text
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_settings() -> LangxRagSettings:
@@ -26,8 +29,8 @@ class IngestionTests(unittest.TestCase):
     def test_loads_repository_catalog_into_langchain_chunks(self) -> None:
         documents = load_documents(make_settings())
 
-        self.assertEqual(len({doc.metadata["doc_id"] for doc in documents}), 12)
-        self.assertEqual(len(documents), 48)
+        self.assertEqual(len({doc.metadata["doc_id"] for doc in documents}), 13)
+        self.assertEqual(len(documents), 56)
         self.assertEqual(
             len({doc.metadata["chunk_id"] for doc in documents}),
             len(documents),
@@ -56,6 +59,23 @@ class IngestionTests(unittest.TestCase):
                 for doc in forbidden_history_chunks
             )
         )
+
+        pdf_chunks = [
+            doc
+            for doc in documents
+            if doc.metadata["doc_id"] == "beijing-museum-introduction"
+        ]
+        self.assertEqual(len(pdf_chunks), 8)
+        self.assertTrue(
+            all(
+                doc.metadata["media_type"] == "application/pdf"
+                and doc.metadata["attraction"] == "beijing"
+                and doc.metadata["category"] == "culture"
+                and "北京博物馆简介合集"
+                in doc.page_content
+                for doc in pdf_chunks[:1]
+            )
+        )
         self.assertTrue(
             all(
                 doc.page_content.startswith(
@@ -78,6 +98,33 @@ class IngestionTests(unittest.TestCase):
             [doc.metadata["chunk_id"] for doc in first],
             [doc.metadata["chunk_id"] for doc in second],
         )
+
+    def test_pdf_loader_extracts_all_native_text_pages(self) -> None:
+        path = (
+            PROJECT_ROOT
+            / "knowledge_base"
+            / "travel_guides"
+            / "beijing_museum.pdf"
+        )
+
+        text = load_pdf_text(path)
+
+        self.assertIn("北京博物馆简介合集", text)
+        self.assertIn("故宫博物院", text)
+        self.assertIn("北京汽车博物馆", text)
+        self.assertIn("原生文本", text)
+
+        with tempfile.TemporaryDirectory() as directory:
+            empty_pdf = Path(directory) / "empty.pdf"
+            from pypdf import PdfWriter
+
+            writer = PdfWriter()
+            writer.add_blank_page(width=100, height=100)
+            with empty_pdf.open("wb") as file:
+                writer.write(file)
+
+            with self.assertRaisesRegex(PdfLoadError, "原生文本层"):
+                load_pdf_text(empty_pdf)
 
     def test_parent_sections_keep_original_content_and_link_all_children(
         self,
@@ -180,7 +227,7 @@ documents:
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(IngestionError, "Markdown"):
+            with self.assertRaisesRegex(IngestionError, "不支持媒体类型"):
                 load_documents(
                     make_settings(),
                     repository_root=repository_root,

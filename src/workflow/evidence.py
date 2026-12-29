@@ -7,9 +7,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
-from src.chat_models import create_chat_model
+from src.models.chat import create_chat_model
 from src.config import LangxRagSettings
-from src.prompting import format_documents
+from src.workflow.prompting import format_documents
 
 
 class EvidenceDecision(BaseModel):

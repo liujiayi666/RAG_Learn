@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.config import LangxRagSettings
-from src.index_pipeline import rebuild_local_index
+from src.indexing.sync import rebuild_local_index
 
 
 def main() -> int:

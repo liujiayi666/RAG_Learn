@@ -15,9 +15,9 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from src.config import LangxRagSettings
-from src.embeddings import create_embeddings
+from src.models.embeddings import create_embeddings
 from src.ids import point_id_for_chunk
-from src.ingestion import load_documents
+from src.ingestion.pipeline import load_documents
 
 COLLECTION_NAME = "langchain_attractions_v4"
 ACTIVE_MANIFEST_NAME = "index_manifest.json"

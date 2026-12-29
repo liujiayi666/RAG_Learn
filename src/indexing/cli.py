@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from src.config import LangxRagSettings
-from src.index_pipeline import sync_local_documents
+from src.indexing.sync import sync_local_documents
 
 
 def main() -> None:

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from src.config import LangxRagSettings
-from src.index_pipeline import rebuild_local_index, sync_local_documents
+from src.indexing.sync import rebuild_local_index, sync_local_documents
 
 
 class FakeEmbeddingModel:

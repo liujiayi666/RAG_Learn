@@ -9,10 +9,10 @@ from typing import Literal
 
 from langgraph.types import Command
 
-from src.checkpointing import open_sqlite_checkpointer
-from src.chain import create_rag_chain
+from src.workflow.checkpointing import open_sqlite_checkpointer
+from src.workflow.chain import create_rag_chain
 from src.config import LangxRagSettings, RetrievalMode
-from src.graph import create_initial_state, create_rag_graph
+from src.workflow.graph import create_initial_state, create_rag_graph
 
 RunMode = Literal["chain", "graph"]
 ReviewDecision = Literal["approve", "reject"]

@@ -18,8 +18,8 @@ from src.config import (
     LangxRagSettings,
     RetrievalMode,
 )
-from src.graph import create_initial_state, create_rag_graph
-from src.indexing import active_collection_name
+from src.workflow.graph import create_initial_state, create_rag_graph
+from src.indexing.store import active_collection_name
 
 QUESTION_BANK_PATH = REPOSITORY_ROOT / "tests" / "question_bank.yaml"
 EVALUATION_DIR = APP_ROOT / ".qdrant" / "evaluations"

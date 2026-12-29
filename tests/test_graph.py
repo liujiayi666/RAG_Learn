@@ -12,13 +12,13 @@ from langgraph.types import Command
 from pydantic import ValidationError
 
 from src.config import LangxRagSettings
-from src.evidence import EvidenceDecision
-from src.graph import (
+from src.workflow.evidence import EvidenceDecision
+from src.workflow.graph import (
     create_initial_state,
     create_rag_graph,
 )
-from src.nodes import HUMAN_REJECTED_ANSWER, REFUSAL_ANSWER
-from src.parent_store import ParentStore
+from src.workflow.nodes import HUMAN_REJECTED_ANSWER, REFUSAL_ANSWER
+from src.retrieval.parent_store import ParentStore
 
 
 def make_settings() -> LangxRagSettings:
@@ -111,11 +111,11 @@ class GraphTests(unittest.TestCase):
 
         with (
             patch(
-                "src.graph.open_vector_store",
+                "src.workflow.graph.open_vector_store",
                 return_value=store,
             ),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat(captured_prompts),
             ),
         ):
@@ -166,10 +166,10 @@ class GraphTests(unittest.TestCase):
         self.assertIn("只能根据 <evidence>", captured_prompts[0])
         self.assertIn("[1]", captured_prompts[0])
 
-    @patch("src.graph.create_evidence_grader")
-    @patch("src.graph.create_hybrid_child_retriever")
-    @patch("src.graph.create_chat_model")
-    @patch("src.graph.open_vector_store")
+    @patch("src.workflow.graph.create_evidence_grader")
+    @patch("src.workflow.graph.create_hybrid_child_retriever")
+    @patch("src.workflow.graph.create_chat_model")
+    @patch("src.workflow.graph.open_vector_store")
     def test_graph_builds_default_hybrid_retriever_and_evidence_grader(
         self,
         open_vector_store,
@@ -183,7 +183,7 @@ class GraphTests(unittest.TestCase):
             parents=(),
         )
         with patch(
-            "src.graph.load_corpus",
+            "src.workflow.graph.load_corpus",
             return_value=corpus,
         ):
             create_rag_graph(settings)
@@ -200,11 +200,11 @@ class GraphTests(unittest.TestCase):
             chat_model=chat_model,
         )
 
-    @patch("src.graph.create_evidence_grader")
-    @patch("src.graph.create_chat_model")
-    @patch("src.graph.create_parent_document_retriever")
-    @patch("src.graph.open_vector_store")
-    @patch("src.graph.load_corpus")
+    @patch("src.workflow.graph.create_evidence_grader")
+    @patch("src.workflow.graph.create_chat_model")
+    @patch("src.workflow.graph.create_parent_document_retriever")
+    @patch("src.workflow.graph.open_vector_store")
+    @patch("src.workflow.graph.load_corpus")
     def test_graph_can_select_official_parent_document_mode(
         self,
         load_corpus,
@@ -273,9 +273,9 @@ class GraphTests(unittest.TestCase):
             return AIMessage(content="天坛占地 273 公顷 [1]。")
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=RunnableLambda(fake_chat),
             ),
         ):
@@ -314,9 +314,9 @@ class GraphTests(unittest.TestCase):
         chat_calls: list[str] = []
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat(chat_calls),
             ),
         ):
@@ -355,9 +355,9 @@ class GraphTests(unittest.TestCase):
         rewriter = Mock()
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat([]),
             ),
         ):
@@ -389,9 +389,9 @@ class GraphTests(unittest.TestCase):
         config = {"configurable": {"thread_id": "review-approve"}}
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat(captured_prompts),
             ),
         ):
@@ -455,9 +455,9 @@ class GraphTests(unittest.TestCase):
         config = {"configurable": {"thread_id": "review-reject"}}
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat([]),
             ),
         ):
@@ -494,9 +494,9 @@ class GraphTests(unittest.TestCase):
         config = {"configurable": {"thread_id": "review-invalid"}}
 
         with (
-            patch("src.graph.open_vector_store"),
+            patch("src.workflow.graph.open_vector_store"),
             patch(
-                "src.graph.create_chat_model",
+                "src.workflow.graph.create_chat_model",
                 return_value=answer_chat([]),
             ),
         ):
@@ -529,10 +529,10 @@ class GraphTests(unittest.TestCase):
 
         self.assertTrue(result["human_approved"])
 
-    @patch("src.graph.open_vector_store")
-    @patch("src.graph.create_chat_model")
-    @patch("src.graph.create_hybrid_child_retriever")
-    @patch("src.graph.create_evidence_grader")
+    @patch("src.workflow.graph.open_vector_store")
+    @patch("src.workflow.graph.create_chat_model")
+    @patch("src.workflow.graph.create_hybrid_child_retriever")
+    @patch("src.workflow.graph.create_evidence_grader")
     def test_human_review_graph_can_be_compiled_for_hosted_persistence(
         self,
         create_evidence_grader,

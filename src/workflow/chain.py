@@ -9,10 +9,10 @@ from langchain_core.runnables import (
 )
 from langchain_qdrant import QdrantVectorStore
 
-from src.chat_models import create_chat_model
+from src.models.chat import create_chat_model
 from src.config import LangxRagSettings
-from src.prompting import create_prompt, format_documents
-from src.retrieval import open_vector_store
+from src.workflow.prompting import create_prompt, format_documents
+from src.retrieval.pipeline import open_vector_store
 
 
 def create_rag_chain(

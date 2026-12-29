@@ -8,10 +8,10 @@ from typing import Any
 from unittest.mock import patch
 
 from src.config import LangxRagSettings
-from src.evaluation_cases import EvaluationCase
+from src.evaluation.cases import EvaluationCase
 
 try:
-    from src.ragas_evaluator import RagasEvaluator
+    from src.evaluation.ragas import RagasEvaluator
 except ModuleNotFoundError:
     RagasEvaluator = None  # type: ignore[assignment,misc]
 
@@ -95,13 +95,13 @@ def make_evaluator(
     "需要安装 evaluation extra：uv sync --extra evaluation",
 )
 class RagasEvaluatorTests(unittest.TestCase):
-    @patch("src.ragas_evaluator.ContextRecall")
-    @patch("src.ragas_evaluator.ContextPrecisionWithReference")
-    @patch("src.ragas_evaluator.AnswerRelevancy")
-    @patch("src.ragas_evaluator.Faithfulness")
-    @patch("src.ragas_evaluator.OpenAIEmbeddings")
-    @patch("src.ragas_evaluator.llm_factory")
-    @patch("src.ragas_evaluator.AsyncOpenAI")
+    @patch("src.evaluation.ragas.ContextRecall")
+    @patch("src.evaluation.ragas.ContextPrecisionWithReference")
+    @patch("src.evaluation.ragas.AnswerRelevancy")
+    @patch("src.evaluation.ragas.Faithfulness")
+    @patch("src.evaluation.ragas.OpenAIEmbeddings")
+    @patch("src.evaluation.ragas.llm_factory")
+    @patch("src.evaluation.ragas.AsyncOpenAI")
     def test_owned_client_uses_bounded_timeout_and_retries(
         self,
         async_openai,

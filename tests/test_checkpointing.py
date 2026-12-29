@@ -10,11 +10,11 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from langgraph.types import Command
 
-from src.checkpointing import open_sqlite_checkpointer
+from src.workflow.checkpointing import open_sqlite_checkpointer
 from src.config import LangxRagSettings
-from src.evidence import EvidenceDecision
-from src.graph import create_initial_state, create_rag_graph
-from src.parent_store import ParentStore
+from src.workflow.evidence import EvidenceDecision
+from src.workflow.graph import create_initial_state, create_rag_graph
+from src.retrieval.parent_store import ParentStore
 
 
 def make_settings() -> LangxRagSettings:
@@ -28,8 +28,8 @@ def make_settings() -> LangxRagSettings:
 
 
 class CheckpointTests(unittest.TestCase):
-    @patch("src.graph.open_vector_store")
-    @patch("src.graph.create_chat_model")
+    @patch("src.workflow.graph.open_vector_store")
+    @patch("src.workflow.graph.create_chat_model")
     def test_sqlite_checkpoint_resumes_interrupted_thread_in_new_connection(
         self,
         create_chat_model,

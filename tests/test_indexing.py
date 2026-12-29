@@ -88,8 +88,8 @@ class IndexingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "chunk_id"):
             prepare_documents([Document(page_content="text", metadata={})])
 
-    @patch("src.indexing.QdrantVectorStore.from_existing_collection")
-    @patch("src.indexing.create_embeddings")
+    @patch("src.indexing.store.QdrantVectorStore.from_existing_collection")
+    @patch("src.indexing.store.create_embeddings")
     def test_build_vector_store_attaches_to_fixed_collection(
         self,
         create_embeddings,

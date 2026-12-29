@@ -8,10 +8,10 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
-from src.chain import create_rag_chain
+from src.workflow.chain import create_rag_chain
 from src.config import LangxRagSettings
 from src.indexing import COLLECTION_NAME
-from src.prompting import create_prompt, format_documents
+from src.workflow.prompting import create_prompt, format_documents
 from src.retrieval import open_vector_store
 
 
@@ -81,11 +81,11 @@ class ChainTests(unittest.TestCase):
 
         with (
             patch(
-                "src.chain.open_vector_store",
+                "src.workflow.chain.open_vector_store",
                 return_value=store,
             ),
             patch(
-                "src.chain.create_chat_model",
+                "src.workflow.chain.create_chat_model",
                 return_value=RunnableLambda(fake_chat),
             ),
         ):
@@ -106,11 +106,11 @@ class ChainTests(unittest.TestCase):
 
         with (
             patch(
-                "src.chain.open_vector_store",
+                "src.workflow.chain.open_vector_store",
                 return_value=store,
             ),
             patch(
-                "src.chain.create_chat_model",
+                "src.workflow.chain.create_chat_model",
                 return_value=RunnableLambda(
                     lambda _: AIMessage(content="模拟回答")
                 ),
@@ -135,8 +135,8 @@ class ChainTests(unittest.TestCase):
 
         self.assertEqual(set(prompt.input_variables), {"context", "question"})
 
-    @patch("src.retrieval.QdrantVectorStore.from_existing_collection")
-    @patch("src.retrieval.create_embeddings")
+    @patch("src.retrieval.pipeline.QdrantVectorStore.from_existing_collection")
+    @patch("src.retrieval.pipeline.create_embeddings")
     def test_open_vector_store_attaches_to_existing_collection(
         self,
         create_embeddings_mock,

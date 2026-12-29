@@ -4,8 +4,8 @@ import unittest
 
 from langchain_core.documents import Document
 
-from src.parent_store import ParentStore
-from src.references import (
+from src.retrieval.parent_store import ParentStore
+from src.workflow.references import (
     build_citation_result,
     extract_citation_ids,
 )

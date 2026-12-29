@@ -13,13 +13,13 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_qdrant import QdrantVectorStore
 
 from src.config import LangxRagSettings
-from src.embeddings import create_embeddings
-from src.indexing import active_collection_name
-from src.ingestion import (
+from src.models.embeddings import create_embeddings
+from src.indexing.store import active_collection_name
+from src.ingestion.pipeline import (
     create_child_splitter,
     load_documents,
 )
-from src.parent_store import ParentStore
+from src.retrieval.parent_store import ParentStore
 
 
 def open_vector_store(
