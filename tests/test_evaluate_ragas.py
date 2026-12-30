@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
 import json
 import tempfile
@@ -19,21 +20,25 @@ try:
 
     from scripts.evaluate_ragas import (
         METRIC_NAMES,
+        clean_retry_row,
         missing_metric_names,
         merge_missing_scores,
         retry_missing_metrics,
         run,
         score_ragas_row,
         summarize,
+        write_results_csv,
     )
 except ModuleNotFoundError:
     Dataset = None  # type: ignore[assignment,misc]
     METRIC_NAMES = ()
+    clean_retry_row = None
     missing_metric_names = None
     merge_missing_scores = None
     retry_missing_metrics = None
     score_ragas_row = None
     summarize = None
+    write_results_csv = None
     run = None
 
 
@@ -218,6 +223,58 @@ class EvaluateRagasScriptTests(unittest.TestCase):
         self.assertEqual(
             case.retrieved_contexts,
             ("Context-q04-1", "Context-q04-2"),
+        )
+
+    def test_retry_input_removes_previous_scores(self) -> None:
+        row = make_row(8, "q09")
+        row["scores"] = {
+            "faithfulness": {"value": 0.0, "reason": None},
+        }
+        row["retry_filled_metrics"] = ["faithfulness"]
+
+        cleaned = clean_retry_row(row)
+
+        self.assertEqual(
+            set(cleaned),
+            {
+                "case_index",
+                "id",
+                "question",
+                "response",
+                "reference",
+                "retrieved_contexts",
+                "manual_review",
+            },
+        )
+        self.assertNotIn("scores", cleaned)
+        self.assertNotIn("retry_filled_metrics", cleaned)
+
+    def test_final_results_csv_flattens_merged_metric_values(self) -> None:
+        row = make_row(8, "q09")
+        row["response"] = "第一行\n第二行"
+        row["scores"] = {
+            name: {"value": 0.5, "reason": None}
+            for name in METRIC_NAMES
+        }
+        row["retry_filled_metrics"] = ["answer_relevancy"]
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "results.csv"
+            write_results_csv(path, [row])
+            raw_lines = path.read_text(encoding="utf-8-sig").splitlines()
+            with path.open(encoding="utf-8-sig", newline="") as file:
+                saved = list(csv.DictReader(file))
+
+        self.assertEqual(len(raw_lines), 2)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["id"], "q09")
+        self.assertEqual(saved[0]["response"], "第一行\\n第二行")
+        self.assertEqual(saved[0]["context_count"], "2")
+        for metric_name in METRIC_NAMES:
+            self.assertEqual(saved[0][metric_name], "0.5")
+        self.assertEqual(
+            json.loads(saved[0]["retry_filled_metrics"]),
+            ["answer_relevancy"],
         )
 
     def test_standard_ragas_experiment_runs_rows_with_bounded_concurrency(self) -> None:

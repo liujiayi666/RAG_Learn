@@ -177,7 +177,7 @@ def _point_for(
 def apply_index_changes(
     settings: LangxRagSettings,
     *,
-    affected_documents: Sequence[Document],
+    affected_documents: Sequence[Document],# chunk 好的Document
     old_chunk_ids_by_doc: Mapping[str, Sequence[str]],
     deleted_chunk_ids: Sequence[str],
     embedding_model: EmbeddingModel,

@@ -13,7 +13,7 @@ from src.evaluation import (
     load_question_bank,
 )
 
-ModeArgument = Literal["both", "hybrid_child", "parent_document"]
+ModeArgument = Literal["hybrid_child"]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -24,9 +24,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--retrieval-mode",
-        choices=("both", "hybrid_child", "parent_document"),
-        default="both",
-        help="要评估的检索模式（默认两种都跑）",
+        choices=("hybrid_child",),
+        default="hybrid_child",
+        help="评估检索模式（固定为 hybrid_child）",
     )
     parser.add_argument(
         "--case-id",
@@ -59,11 +59,7 @@ def main() -> int:
     all_cases = load_question_bank(args.question_bank)
     case_ids = set(args.case_ids) if args.case_ids else None
     cases = filter_cases(all_cases, case_ids)
-    modes: list[RetrievalMode] = (
-        ["hybrid_child", "parent_document"]
-        if args.retrieval_mode == "both"
-        else [args.retrieval_mode]
-    )
+    modes: list[RetrievalMode] = [args.retrieval_mode]
 
     print("cases:", len(cases))
     print(

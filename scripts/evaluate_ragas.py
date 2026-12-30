@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import math
 from collections import OrderedDict
@@ -18,8 +19,8 @@ from src.evaluation.cases import EvaluationCase, load_cases
 from src.evaluation.ragas import RagasEvaluator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-EVALUATION_DIR = PROJECT_ROOT / ".qdrant" / "evaluations"
-RAGAS_ROOT = PROJECT_ROOT / ".qdrant" / "ragas"
+EVALUATION_DIR = PROJECT_ROOT / "data" / "evaluations"
+RAGAS_ROOT = PROJECT_ROOT / "data" / "ragas"
 
 METRIC_NAMES = (
     "faithfulness",
@@ -213,6 +214,128 @@ def make_evaluation_row(
     }
 
 
+def clean_retry_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Retry experiments receive only model input, never prior scores."""
+
+    allowed = (
+        "case_index",
+        "id",
+        "question",
+        "response",
+        "reference",
+        "retrieved_contexts",
+        "manual_review",
+    )
+    cleaned = {
+        key: row[key]
+        for key in allowed
+        if key in row
+    }
+    if "retrieved_contexts" in cleaned:
+        cleaned["retrieved_contexts"] = list(
+            cleaned["retrieved_contexts"]
+        )
+    if "manual_review" in cleaned:
+        cleaned["manual_review"] = dict(
+            cleaned["manual_review"] or {}
+        )
+    return cleaned
+
+
+def write_results_csv(
+    path: Path,
+    rows: Sequence[Mapping[str, Any]],
+) -> Path:
+    """Export one merged row per case with flat, numeric metric columns."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "case_index",
+        "id",
+        "question",
+        "response",
+        "reference",
+        "context_count",
+        "faithfulness",
+        "answer_relevancy",
+        "context_precision",
+        "context_recall",
+        "retry_filled_metrics",
+        "retrieved_contexts",
+        "manual_review",
+        "score_errors",
+    ]
+    temporary_path = path.with_suffix(path.suffix + ".tmp")
+
+    def single_line(value: object) -> str:
+        return (
+            str(value)
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\n", "\\n")
+            .strip()
+        )
+
+    with temporary_path.open(
+        "w",
+        encoding="utf-8-sig",
+        newline="",
+    ) as file:
+        writer = csv.DictWriter(file, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            scores_raw = row.get("scores")
+            scores = (
+                scores_raw if isinstance(scores_raw, Mapping) else {}
+            )
+            metric_values: dict[str, object] = {}
+            score_errors: dict[str, object] = {}
+            for metric_name in METRIC_NAMES:
+                raw_score = scores.get(metric_name)
+                score = (
+                    raw_score if isinstance(raw_score, Mapping) else {}
+                )
+                metric_values[metric_name] = score.get("value")
+                if score.get("error"):
+                    score_errors[metric_name] = score["error"]
+            writer.writerow(
+                {
+                    "case_index": row.get("case_index"),
+                    "id": row.get("id"),
+                    "question": single_line(row.get("question", "")),
+                    "response": single_line(row.get("response", "")),
+                    "reference": single_line(
+                        row.get("reference", "")
+                    ),
+                    "context_count": len(
+                        row.get("retrieved_contexts") or []
+                    ),
+                    **metric_values,
+                    "retry_filled_metrics": json.dumps(
+                        row.get("retry_filled_metrics") or [],
+                        ensure_ascii=False,
+                    ),
+                    "retrieved_contexts": json.dumps(
+                        row.get("retrieved_contexts") or [],
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                    "manual_review": json.dumps(
+                        row.get("manual_review") or {},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                    "score_errors": json.dumps(
+                        score_errors,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                }
+            )
+    temporary_path.replace(path)
+    return path
+
+
 async def execute_experiment(
     *,
     rows: Sequence[Mapping[str, Any]],
@@ -306,7 +429,7 @@ async def retry_missing_metrics(
             )
             experiment_names.append(experiment_name)
             retry_rows = await execute_experiment(
-                rows=group,
+                rows=[clean_retry_row(row) for row in group],
                 dataset_name=(
                     f"ragas_input_{timestamp}_retry_{group_index}"
                 ),
@@ -352,6 +475,31 @@ async def retry_missing_metrics(
         "remaining_missing_metrics": remaining_missing,
     }
     return result_rows, retry_info
+
+
+def final_csv_paths(
+    experiment_name: str,
+) -> tuple[Path, Path]:
+    return (
+        RAGAS_ROOT / "experiments" / f"{experiment_name}.csv",
+        RAGAS_ROOT / "results" / f"{experiment_name}.csv",
+    )
+
+
+def write_final_csv_reports(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    experiment_name: str,
+) -> Path:
+    experiment_path, result_path = final_csv_paths(experiment_name)
+    raw_path = experiment_path.with_name(
+        f"{experiment_path.stem}_raw.csv"
+    )
+    if experiment_path.exists() and not raw_path.exists():
+        experiment_path.replace(raw_path)
+    write_results_csv(result_path, rows)
+    write_results_csv(experiment_path, rows)
+    return result_path
 
 
 def resolve_source_report_path(
@@ -533,6 +681,18 @@ async def resume_existing_report(
         }
     )
     updated_report["resume_history"] = resume_history
+    ragas_experiment = existing_report.get("ragas_experiment")
+    if isinstance(ragas_experiment, Mapping):
+        experiment_name = str(
+            ragas_experiment.get("experiment_name", "")
+        )
+        if experiment_name:
+            updated_report["csv_report"] = str(
+                write_final_csv_reports(
+                    merged_rows,
+                    experiment_name=experiment_name,
+                )
+            )
     write_json_atomic(report_path, updated_report)
 
     print("filled_metrics:", json.dumps(filled_metrics, ensure_ascii=False))
@@ -556,6 +716,8 @@ async def resume_existing_report(
         )
     )
     print("report:", report_path)
+    if updated_report.get("csv_report"):
+        print("csv_report:", updated_report["csv_report"])
     return 0
 
 
@@ -619,6 +781,10 @@ async def run(args: argparse.Namespace) -> int:
     )
 
     finished_at = datetime.now(UTC)
+    csv_output_path = write_final_csv_reports(
+        case_results,
+        experiment_name=experiment_name,
+    )
 
     result_report = {
         "schema_version": 2,
@@ -653,6 +819,7 @@ async def run(args: argparse.Namespace) -> int:
         "summary": summarize(case_results),
         "cases": case_results,
         "retry": retry_info,
+        "csv_report": str(csv_output_path),
     }
 
     output_path = EVALUATION_DIR / f"ragas_{source_run_id}_{timestamp}.json"
@@ -677,6 +844,7 @@ async def run(args: argparse.Namespace) -> int:
             ),
         )
     print("report:", output_path)
+    print("csv_report:", csv_output_path)
     print("experiment:", experiment_name)
     return 0
 

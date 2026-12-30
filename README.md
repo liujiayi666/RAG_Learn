@@ -5,6 +5,7 @@ handwritten RAG line is archived under the Git tag
 `archive/handwritten-rag-20261229`.
 
 - [LangGraph incremental indexing](docs/incremental-indexing.md)
+- [项目结构、离线更新与在线 Graph 流程图](docs/project-architecture.md)
 
 ## Two entrypoints
 
@@ -307,19 +308,18 @@ First check the dataset and selected modes without model calls:
 uv run --frozen python scripts/evaluate_graph.py --dry-run
 ```
 
-Generate both mode reports (this calls the embedding, grading, rewrite, and
-chat models):
+Generate the `hybrid_child` report (this calls the embedding, grading, rewrite,
+and chat models):
 
 ```bash
 uv run --env-file .env \
-  python scripts/evaluate_graph.py --retrieval-mode both
+  python scripts/evaluate_graph.py --retrieval-mode hybrid_child
 ```
 
 Reports are written to:
 
 ```text
-.qdrant/evaluations/rag_langx_hybrid_child_<run>.json
-.qdrant/evaluations/rag_langx_parent_document_<run>.json
+data/evaluations/rag_langx_hybrid_child_<run>.json
 ```
 
 Each report records the retrieval mode, collection name, Top-K, candidate depth,
@@ -330,28 +330,18 @@ Install the evaluation extra, then run the judge:
 ```bash
 uv run --extra evaluation --env-file .env \
   python scripts/evaluate_ragas.py \
-  .qdrant/evaluations/rag_langx_hybrid_child_<run>.json \
-  --dry-run
-
-uv run --extra evaluation --env-file .env \
-  python scripts/evaluate_ragas.py \
-  .qdrant/evaluations/rag_langx_parent_document_<run>.json \
+  data/evaluations/rag_langx_hybrid_child_<run>.json \
   --dry-run
 
 # Real judge calls
 uv run --extra evaluation --env-file .env \
   python scripts/evaluate_ragas.py \
-  .qdrant/evaluations/rag_langx_hybrid_child_<run>.json
-
-uv run --extra evaluation --env-file .env \
-  python scripts/evaluate_ragas.py \
-  .qdrant/evaluations/rag_langx_parent_document_<run>.json
+  data/evaluations/rag_langx_hybrid_child_<run>.json
 ```
 
-The report's `context_text` uses the documents that mode actually exposed to
-the generation model: Child Chunks for `hybrid_child`, Parent Sections for
-`parent_document`. Ragas scores the 15 answerable cases; refusal behavior on
-`q16`–`q20` and citation warnings should be reviewed separately.
+The report's `context_text` contains the Child Chunks exposed to the generation
+model. Ragas scores the 15 answerable cases; refusal behavior on `q16`–`q20`
+and citation warnings should be reviewed separately.
 
 ## Inspect the graph
 
