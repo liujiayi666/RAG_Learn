@@ -16,7 +16,9 @@ __pycache__/
 .vscode/
 
 # Local data
-.qdrant/
+data/evaluations/
+data/ragas/
+data/visualizations/
 data/qdrant/
 data/registry/
 data/manifests/

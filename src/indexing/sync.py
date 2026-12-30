@@ -115,7 +115,7 @@ def sync_local_documents(
     scan_result = scan_local_documents(settings)
     registry = load_registry(settings)
     changes = detect_changes(scan_result, registry)
-    source_collection = active_collection_name(settings)
+    source_collection = active_collection_name(settings) #上一次的collection
     migrating_to_fixed_collection = source_collection != COLLECTION_NAME
     if not changes.has_changes and not migrating_to_fixed_collection:
         return SyncResult(

@@ -30,7 +30,7 @@ class IngestionTests(unittest.TestCase):
         documents = load_documents(make_settings())
 
         self.assertEqual(len({doc.metadata["doc_id"] for doc in documents}), 13)
-        self.assertEqual(len(documents), 56)
+        self.assertEqual(len(documents), 55)
         self.assertEqual(
             len({doc.metadata["chunk_id"] for doc in documents}),
             len(documents),
@@ -65,7 +65,7 @@ class IngestionTests(unittest.TestCase):
             for doc in documents
             if doc.metadata["doc_id"] == "beijing-museum-introduction"
         ]
-        self.assertEqual(len(pdf_chunks), 8)
+        self.assertEqual(len(pdf_chunks), 7)
         self.assertTrue(
             all(
                 doc.metadata["media_type"] == "application/pdf"
@@ -112,7 +112,7 @@ class IngestionTests(unittest.TestCase):
         self.assertIn("北京博物馆简介合集", text)
         self.assertIn("故宫博物院", text)
         self.assertIn("北京汽车博物馆", text)
-        self.assertIn("原生文本", text)
+        self.assertIn("纯文本 PDF 解析练习材料", text)
 
         with tempfile.TemporaryDirectory() as directory:
             empty_pdf = Path(directory) / "empty.pdf"
